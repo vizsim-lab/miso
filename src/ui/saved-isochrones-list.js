@@ -154,7 +154,7 @@ const SavedIsochronesList = {
     const buckets = item.buckets != null ? item.buckets : 5;
     const requestedProfile = item.profile || 'foot';
     const profile = (!this._isTransitEnabled() && requestedProfile === 'transit') ? 'foot' : requestedProfile;
-    const allowedSizes = [1, 2, 3, 5, 10];
+    const allowedSizes = IsochroneParams.allowedBucketSizes('edit-isochrone-bucket-size');
     let bucketSizeMin = buckets > 0 ? Math.round(timeMin / buckets) : 5;
     if (!allowedSizes.includes(bucketSizeMin)) {
       bucketSizeMin = allowedSizes.reduce((a, b) => Math.abs(b - bucketSizeMin) < Math.abs(a - bucketSizeMin) ? b : a);

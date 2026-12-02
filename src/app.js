@@ -31,21 +31,10 @@ const App = {
    * Initialisiert UI-Komponenten
    */
   async _initUI() {
-    // Targets-List initialisieren
-    TargetsList.init();
-    
-    // Initiale Sichtbarkeit der Targets-Liste setzen
-    TargetsList.toggle(CONFIG.REMEMBER_TARGETS);
-    
     // Geocoder initialisieren
     Geocoder.init((lat, lng, suggestion) => {
       this._handleGeocoderSelect(lat, lng, suggestion);
     });
-    
-    // Initiale Aggregation-UI Sichtbarkeit setzen
-    if (typeof toggleAggregationUI === 'function') {
-      toggleAggregationUI();
-    }
     
     // Export-Button Handler und initialer Status
     const exportBtn = Utils.getElement('#export-btn');
@@ -74,8 +63,6 @@ const App = {
     
     // Hinweis „Noch kein Ziel“ initial anzeigen/verstecken
     this._updateNoTargetHint();
-    // Histogramm-Platzhalter anzeigen (keine Routen)
-    Visualization.updateDistanceHistogram([], null, {});
   },
 
   _applyTransitProfileAvailability() {
@@ -170,12 +157,50 @@ const App = {
         SavedIsochronesList.update();
       }
     } else {
-      await IsochroneService.fetchIsochrone(center, {
+      await this._fetchSingleIsochrone(center, {
         time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
         buckets: CONFIG.ISOCHRONE_BUCKETS,
         profile: CONFIG.PROFILE
       });
     }
+  },
+
+  /**
+   * Isochrone im Einzelmodus abfragen. Eine noch laufende ältere Anfrage wird abgebrochen,
+   * und nur die Antwort der jüngsten Anfrage wird gezeichnet (sonst gewinnt bei schnellen
+   * Klicks die langsamere, veraltete Antwort).
+   */
+  async _fetchSingleIsochrone(center, params) {
+    if (this._singleIsochroneAbort) this._singleIsochroneAbort.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._singleIsochroneAbort = controller;
+    const requestId = (this._singleIsochroneRequestId || 0) + 1;
+    this._singleIsochroneRequestId = requestId;
+    const result = await IsochroneService.fetchIsochrone(center, {
+      ...params,
+      silent: true,
+      signal: controller ? controller.signal : undefined
+    });
+    if (requestId !== this._singleIsochroneRequestId) return null;
+    this._singleIsochroneAbort = null;
+    if (result) EventBus.emit(Events.ISOCHRONE_CALCULATED, result);
+    return result;
+  },
+
+  /**
+   * Startet eine Anfrage für einen gespeicherten Startpunkt und bricht eine ältere Anfrage
+   * für denselben Startpunkt ab. isCurrent() ist nach dem await nur für die jüngste Anfrage true.
+   */
+  _beginSavedIsochroneRequest(isochroneId) {
+    this._savedIsochroneRequests = this._savedIsochroneRequests || new Map();
+    const prev = this._savedIsochroneRequests.get(isochroneId);
+    if (prev && prev.controller) prev.controller.abort();
+    const entry = { controller: typeof AbortController !== 'undefined' ? new AbortController() : null };
+    this._savedIsochroneRequests.set(isochroneId, entry);
+    return {
+      signal: entry.controller ? entry.controller.signal : undefined,
+      isCurrent: () => this._savedIsochroneRequests.get(isochroneId) === entry
+    };
   },
 
   /**
@@ -188,7 +213,9 @@ const App = {
     });
     
     EventBus.on(Events.ISOCHRONE_CALCULATING, (data) => {
-      this._isochroneCalculating = !!data.active;
+      // Mehrere Anfragen können gleichzeitig laufen: erst „fertig“, wenn keine mehr offen ist.
+      this._isochroneInflight = Math.max(0, (this._isochroneInflight || 0) + (data.active ? 1 : -1));
+      this._isochroneCalculating = this._isochroneInflight > 0;
       this._updateCalculateIsochroneButton();
       
       // Transit-Panel aktualisieren (Abfahrtszeit wird bei jeder Berechnung neu gesetzt)
@@ -208,7 +235,8 @@ const App = {
         this._appendSavedIsochroneRender(saved[saved.length - 1], saved.length - 1);
         SavedIsochronesList.update();
       } else {
-        MapRenderer.clearIsochrones();
+        // Nur die alten Flächen entfernen – der Startpunkt-Marker bleibt sichtbar und verschiebbar.
+        MapRenderer.clearIsochronePolygons();
         const layers = IsochroneRenderer.drawIsochrones(data);
         State.setIsochronePolygonLayers(layers);
         State.setLastIsochroneResult(data);
@@ -222,70 +250,6 @@ const App = {
     }
     });
     
-    // Routes berechnet
-    EventBus.on(Events.ROUTES_CALCULATED, (data) => {
-      RouteHandler.handleRoutesCalculated(data);
-    });
-    
-    // Route aktualisiert
-    EventBus.on(Events.ROUTE_UPDATED, (data) => {
-      RouteHandler.handleRouteUpdated(data);
-    });
-    
-    // Target hinzugefügt
-    EventBus.on(Events.TARGET_ADDED, (data) => {
-      // Verwaiste Marker entfernen (bevor neuer Marker hinzugefügt wird)
-      Visualization.cleanupOrphanedTargetMarkers();
-      // Marker zeichnen (falls noch nicht vorhanden)
-      const targetMarkers = State.getTargetMarkers();
-      if (!targetMarkers[data.index]) {
-        const marker = Visualization.drawTargetPoint(data.target, data.index, data.targetId);
-        // Stelle sicher, dass das Array groß genug ist
-        while (targetMarkers.length <= data.index) {
-          targetMarkers.push(null);
-        }
-        targetMarkers[data.index] = marker;
-        State.setTargetMarkers(targetMarkers);
-        // currentTargetMarker zurücksetzen, da der Marker jetzt in targetMarkers ist
-        State.setCurrentTargetMarker(null);
-      }
-      // Liste aktualisieren
-      TargetsList.update();
-      this._updateNoTargetHint();
-    });
-    
-    // Target entfernt
-    EventBus.on(Events.TARGET_REMOVED, (data) => {
-      // Verwaiste Marker entfernen
-      Visualization.cleanupOrphanedTargetMarkers();
-      // Liste aktualisieren
-      TargetsList.update();
-      if (isRememberMode()) {
-        EventBus.emit(Events.VISUALIZATION_UPDATE);
-      }
-      RouteHandler._updateExportButtonState();
-      this._updateNoTargetHint();
-      // Wenn keine Routen mehr: Histogramm-Platzhalter anzeigen
-      const hasRoutes = isRememberMode()
-        ? State.getTargetRoutes().length > 0
-        : State.getAllRouteData().length > 0;
-      if (!hasRoutes) {
-        Visualization.updateDistanceHistogram([], null, {});
-      }
-    });
-    
-    // Visualization Update
-    EventBus.on(Events.VISUALIZATION_UPDATE, () => {
-      if (isRememberMode()) {
-        RouteRenderer.drawAllTargetRoutes();
-      }
-    });
-    
-    // Config geändert
-    EventBus.on(Events.CONFIG_CHANGED, () => {
-      this._handleConfigChanged();
-    });
-    
     // Config: Profil geändert (nur im Einzelmodus neu berechnen)
     EventBus.on(Events.CONFIG_PROFILE_CHANGED, async (data) => {
       if (isRememberIsochroneStarts()) return;
@@ -293,7 +257,7 @@ const App = {
       if (center) {
         const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
         Utils.showInfo('Isochrone wird neu berechnet…', false);
-        await IsochroneService.fetchIsochrone(center, {
+        await this._fetchSingleIsochrone(center, {
           time_limit: timeLimitSec,
           buckets,
           profile: CONFIG.PROFILE
@@ -302,178 +266,22 @@ const App = {
       }
     });
     
-    // Config: Aggregation geändert
-    EventBus.on(Events.CONFIG_AGGREGATION_CHANGED, () => {
-      if (isRememberMode()) {
-        RouteRenderer.drawAllTargetRoutes();
-      } else {
-        this._redrawCurrentRoutes();
-      }
-    });
-    
-    // Config: Remember Targets geändert
-    this._setupRememberTargetsHandler();
-    
-    // Target Hover (für Marker-Highlighting)
-    EventBus.on(Events.TARGET_HOVER, (data) => {
-      Visualization.highlightTargetMarker(data.index);
-    });
-    
-    EventBus.on(Events.TARGET_UNHOVER, () => {
-      Visualization.unhighlightAllTargetMarkers();
-    });
-    
-    // Profil-Buttons und Aggregation-Toggle
+    // Profil-Buttons
     this._setupProfileButtons();
-    this._setupAggregationToggle();
-    this._setupAggregationMethod();
     
     // Isochrone-Parameter (Zeitlimit, Buckets)
     this._setupIsochroneParams();
-    
-    // Anzahl Routen und Radius (für ggf. spätere Nutzung ausgeblendet)
-    this._setupRouteCountInput();
-    this._setupRadiusInput();
-    
-    // Längenverteilungs-Buttons
-    if (document.querySelector('.distribution-buttons')) {
-      DistributionSelector.init();
-    }
-
-    // Histogramm-Modus: Beeline vs. Echte Routenlänge
-    this._setupHistogramModeButtons();
-    
-    // Colormap-Selector
-    ColormapSelector.init();
-    
-    // Route-Warnung initialisieren
-    RouteWarning.init();
-    
-    // Startpunkte ausblenden
-    this._setupHideStartPoints();
-    
-    // Zielpunkte ausblenden
-    this._setupHideTargetPoints();
   },
   
   /**
    * Richtet die Profil-Buttons ein
    */
   _setupProfileButtons() {
-    ConfigSetupHandlers.setupProfileButtons(this);
+    ConfigSetupHandlers.setupProfileButtons();
   },
 
-  /**
-   * Histogramm-Modus: Beeline vs. Echte Routenlänge
-   */
-  _setupHistogramModeButtons() {
-    ConfigSetupHandlers.setupHistogramModeButtons(this);
-  },
-  
-  /**
-   * Richtet den Aggregation-Toggle ein
-   */
-  _setupAggregationToggle() {
-    ConfigSetupHandlers.setupAggregationToggle(this);
-  },
-  
-  /**
-   * Richtet die Aggregierungsmethode ein
-   */
-  _setupAggregationMethod() {
-    ConfigSetupHandlers.setupAggregationMethod(this);
-  },
   
   
-  /**
-   * Berechnet Routen für einen Zielpunkt neu und aktualisiert die Anzeige
-   */
-  async _recalculateTargetRoutes(target, targetIndex) {
-    if (!isRememberMode()) return;
-    
-    // Routen neu berechnen
-    const routeInfo = await RouteService.calculateRoutes(target, { silent: true });
-    if (!routeInfo) return;
-    
-    // RouteInfo im targetRoutes aktualisieren
-    const targetRoutes = State.getTargetRoutes();
-    const targetRouteIndex = targetRoutes.findIndex(tr => 
-      TargetService.isEqual(tr.target, target)
-    );
-    
-    if (targetRouteIndex >= 0) {
-      targetRoutes[targetRouteIndex] = {
-        target: target,
-        routeData: routeInfo.routeData,
-        routeResponses: routeInfo.routeResponses,
-        routePolylines: [],
-        starts: routeInfo.starts,
-        colors: routeInfo.colors,
-        distributionType: routeInfo.distributionType,
-        config: routeInfo.config
-      };
-      State.setTargetRoutes(targetRoutes);
-    }
-    
-    // Alle Routen neu zeichnen
-    RouteRenderer.drawAllTargetRoutes();
-    
-    // Startpunkte anzeigen
-    if (routeInfo.starts && routeInfo.colors) {
-      Visualization._clearStartMarkers();
-      Visualization.drawStartPoints(routeInfo.starts, routeInfo.colors, target);
-    }
-    
-    // Histogramm aktualisieren
-    if (routeInfo.starts && routeInfo.starts.length > 0) {
-      Visualization.updateDistanceHistogram(routeInfo.starts, target, { routeData: routeInfo.routeData, routeDistances: RouteService.getRouteDistances(routeInfo) });
-    }
-    
-    // Panel aktualisieren (damit Config-Informationen angezeigt werden)
-    TargetsList.update();
-    
-    // lastTarget aktualisieren
-    State.setLastTarget(target);
-  },
-  
-  /**
-   * Helper: Aktualisiert CONFIG aus UI (mit Fallback)
-   */
-  _updateConfigFromUI() {
-    if (typeof updateConfigFromUI === 'function') {
-      updateConfigFromUI();
-    }
-  },
-  
-  /**
-   * Helper: Entfernt alte Routen im normalen Modus
-   */
-  _clearRoutesInNormalMode() {
-    if (!isRememberMode()) {
-      const routePolylines = State.getRoutePolylines();
-      MapRenderer.removePolylines(routePolylines);
-      MapRenderer.clearRoutes();
-      State.setRoutePolylines([]);
-    }
-  },
-  
-  /**
-   * Helper: Berechnet Routen neu, wenn Zielpunkt vorhanden
-   */
-  async _recalculateRoutesIfTargetExists() {
-    const lastTarget = State.getLastTarget();
-    if (lastTarget) {
-      this._clearRoutesInNormalMode();
-      await RouteService.calculateRoutes(lastTarget);
-    }
-  },
-  
-  /**
-   * Richtet den Event-Handler für Anzahl Routen ein
-   */
-  _setupRouteCountInput() {
-    ConfigSetupHandlers.setupRouteCountInput(this);
-  },
   
   /**
    * Richtet "Startpunkte merken" (Isochronen) ein
@@ -884,7 +692,7 @@ const App = {
   },
 
   /**
-   * Führt async 작업 mit Concurrency-Limit aus (z. B. mehrere GH-Isochronen parallel).
+   * Führt async Aufgaben mit Concurrency-Limit aus (z. B. mehrere GH-Isochronen parallel).
    * @template T,U
    * @param {T[]} items
    * @param {number} limit
@@ -895,9 +703,6 @@ const App = {
     return AsyncHelpers.mapWithConcurrency(items, limit, mapper);
   },
 
-  _enforceOverlapBudgets(statusEl) {
-    OverlapController.enforceOverlapBudgets(this, statusEl);
-  },
 
   /**
    * Liest Bucket-Größe und Zeitlimit aus der UI, rundet Zeitlimit auf Vielfaches der Bucket-Größe,
@@ -993,146 +798,9 @@ const App = {
     }
   },
 
-  /**
-   * Richtet den Event-Handler für Radius ein
-   */
-  _setupRadiusInput() {
-    ConfigSetupHandlers.setupRadiusInput(this);
-  },
   
   
-  /**
-   * Richtet den Event-Handler für "Startpunkte ausblenden" ein
-   */
-  _setupHideStartPoints() {
-    ConfigSetupHandlers.setupHideStartPoints(this);
-  },
   
-  /**
-   * Richtet den Event-Handler für "Zielpunkte ausblenden" ein
-   */
-  _setupHideTargetPoints() {
-    ConfigSetupHandlers.setupHideTargetPoints(this);
-  },
-  
-  /**
-   * Migriert aktuellen Zielpunkt zum "Zielpunkte merken" Modus
-   */
-  _migrateCurrentTargetToRememberMode(currentTarget) {
-    const added = TargetService.addTarget(currentTarget);
-    if (!added) return;
-    
-    // Prüfe ob bereits ein Marker für diesen Zielpunkt existiert (ohne Index)
-    // Wenn ja, entferne ihn und erstelle einen neuen mit Index
-    const layerGroup = State.getLayerGroup();
-    let oldMarker = null;
-    if (layerGroup) {
-      layerGroup.eachLayer(layer => {
-        if (MapRenderer.isMarker(layer) &&
-            layer._targetLatLng && 
-            TargetService.isEqual(layer._targetLatLng, currentTarget) &&
-            layer._targetIndex === undefined) {
-          // Alten Marker ohne Index merken und entfernen
-          oldMarker = layer;
-          layerGroup.removeLayer(layer);
-        }
-      });
-    }
-    
-    // Neuen Marker mit Index zeichnen
-    const index = State.getAllTargets().length - 1;
-    const marker = Visualization.drawTargetPoint(currentTarget, index);
-    
-    const targetMarkers = State.getTargetMarkers();
-    // Stelle sicher, dass das Array groß genug ist
-    while (targetMarkers.length <= index) {
-      targetMarkers.push(null);
-    }
-    targetMarkers[index] = marker;
-    State.setTargetMarkers(targetMarkers);
-    
-    // currentTargetMarker zurücksetzen, da der Marker jetzt in targetMarkers ist
-    // Auch wenn es der alte Marker war, sollte er jetzt null sein
-    if (oldMarker === State.getCurrentTargetMarker()) {
-      State.setCurrentTargetMarker(null);
-    }
-    
-    // Routen zum aktuellen Zielpunkt speichern (falls vorhanden)
-    const allRouteData = State.getAllRouteData();
-    const allRouteResponses = State.getAllRouteResponses();
-    const routePolylines = State.getRoutePolylines();
-    const lastStarts = State.getLastStarts();
-    const lastColors = State.getLastColors();
-    
-    if (allRouteData.length > 0 || allRouteResponses.length > 0) {
-      // Verteilungstyp ermitteln
-      const activeDistBtn = document.querySelector('.dist-btn.active');
-      const distType = activeDistBtn ? activeDistBtn.dataset.dist : 'lognormal';
-      
-      TargetService.updateTargetRoutes(currentTarget, {
-        routeData: allRouteData,
-        routeResponses: allRouteResponses,
-        routePolylines: routePolylines,
-        starts: lastStarts,
-        colors: lastColors,
-        distributionType: distType,
-        config: {
-          profile: CONFIG.PROFILE,
-          n: CONFIG.N,
-          radiusKm: CONFIG.RADIUS_M / 1000
-        }
-      });
-      
-      // Alle Routen neu zeichnen
-      RouteRenderer.drawAllTargetRoutes();
-    }
-  },
-  
-  /**
-   * Richtet den Event-Handler für "Zielpunkte merken" ein
-   */
-  _setupRememberTargetsHandler() {
-    const rememberTargetsInput = Utils.getElement('#config-remember-targets');
-    if (!rememberTargetsInput) return;
-    
-    rememberTargetsInput.addEventListener('change', () => {
-      // Config aktualisieren
-      this._updateConfigFromUI();
-      if (typeof updateConfigFromUI !== 'function') {
-        CONFIG.REMEMBER_TARGETS = rememberTargetsInput.checked;
-      }
-      
-      // UI aktualisieren
-      TargetsList.toggle(CONFIG.REMEMBER_TARGETS);
-      
-      // Wenn aktiviert, aktuellen Zielpunkt und Routen zur Liste hinzufügen (falls vorhanden)
-      if (isRememberMode()) {
-        const currentTarget = State.getLastTarget();
-        if (currentTarget) {
-          this._migrateCurrentTargetToRememberMode(currentTarget);
-        }
-      } else {
-        // Wenn deaktiviert, alle gespeicherten Zielpunkte und Routen löschen
-        TargetService.clearAll();
-        
-        // Auswahl zurücksetzen
-        State.setSelectedTargetIndex(null);
-        Visualization.updateSelectedTargetMarker();
-        
-        // Aktuellen Zielpunkt beibehalten und neu zeichnen
-        const currentTarget = State.getLastTarget();
-        if (currentTarget) {
-          // POIs (Cafés, Restaurants, Bars) behalten
-          MapRenderer.clearLayersExceptSchools();
-          const marker = Visualization.drawTargetPoint(currentTarget);
-          // Marker im State speichern, damit er ausgeblendet werden kann
-          State.setCurrentTargetMarker(marker);
-        }
-      }
-      
-      EventBus.emit(Events.CONFIG_CHANGED);
-    });
-  },
   
   /**
    * Behandelt Geocoder-Auswahl: Karte bewegen und Isochrone berechnen
@@ -1174,7 +842,7 @@ const App = {
     State.setCurrentTargetMarker(marker);
     this._updateNoTargetHint();
     Utils.showInfo('Isochrone wird berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
       buckets: CONFIG.ISOCHRONE_BUCKETS,
       profile: CONFIG.PROFILE
@@ -1216,19 +884,23 @@ const App = {
     }
 
     Utils.showInfo('Isochrone wird neu berechnet…', false);
+    const request = this._beginSavedIsochroneRequest(item.id);
     const result = await IsochroneService.fetchIsochrone(center, {
       time_limit: config.time_limit,
       buckets: config.buckets,
       profile: config.profile,
-      silent: true
+      silent: true,
+      signal: request.signal
     });
     Utils.showInfo('', false);
-    if (!result) return;
-    const savedNow = State.getSavedIsochrones();
-    if (!savedNow || i >= savedNow.length) return;
-    savedNow[i] = { ...savedNow[i], id: savedNow[i].id, visible: savedNow[i].visible, center: center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile, color };
+    if (!result || !request.isCurrent()) return;
+    // Index nach dem await neu bestimmen: die Liste kann sich inzwischen geändert haben.
+    const savedNow = State.getSavedIsochrones() || [];
+    const idx = savedNow.findIndex(it => it.id === item.id);
+    if (idx < 0) return;
+    savedNow[idx] = { ...savedNow[idx], center: center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile, color };
     State.setSavedIsochrones([...savedNow]);
-    this._replaceSavedIsochroneRenderAtIndex(i);
+    this._replaceSavedIsochroneRenderAtIndex(idx);
     SavedIsochronesList.update();
   },
 
@@ -1238,22 +910,29 @@ const App = {
   async _onSavedIsochroneStartPointDragged(index, newLatLng) {
     const saved = State.getSavedIsochrones();
     if (index < 0 || index >= saved.length) return;
+    const item = saved[index];
     const center = [newLatLng.lat, newLatLng.lng];
-    const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
+    // Eigene Einstellungen des Startpunkts behalten (nicht die aktuellen Panel-Werte).
+    const fallback = (item.time_limit == null || item.buckets == null) ? this._getIsochroneParamsFromUI() : null;
     Utils.showInfo('Isochrone wird neu berechnet…', false);
+    const request = this._beginSavedIsochroneRequest(item.id);
     const result = await IsochroneService.fetchIsochrone(center, {
-      time_limit: timeLimitSec,
-      buckets,
-      profile: CONFIG.PROFILE,
-      silent: true
+      time_limit: item.time_limit ?? fallback.timeLimitSec,
+      buckets: item.buckets ?? fallback.buckets,
+      profile: item.profile || CONFIG.PROFILE,
+      silent: true,
+      signal: request.signal
     });
     Utils.showInfo('', false);
-    if (result) {
-      saved[index] = { ...saved[index], center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile };
-      State.setSavedIsochrones([...saved]);
-      this._replaceSavedIsochroneRenderAtIndex(index);
-      SavedIsochronesList.update();
-    }
+    if (!result || !request.isCurrent()) return;
+    // Index nach dem await neu bestimmen: die Liste kann sich inzwischen geändert haben.
+    const savedNow = State.getSavedIsochrones() || [];
+    const idx = savedNow.findIndex(it => it.id === item.id);
+    if (idx < 0) return;
+    savedNow[idx] = { ...savedNow[idx], center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile };
+    State.setSavedIsochrones([...savedNow]);
+    this._replaceSavedIsochroneRenderAtIndex(idx);
+    SavedIsochronesList.update();
   },
 
   /**
@@ -1264,7 +943,7 @@ const App = {
     State.setLastTarget(center);
     const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
     Utils.showInfo('Isochrone wird neu berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: timeLimitSec,
       buckets,
       profile: CONFIG.PROFILE
@@ -1309,7 +988,7 @@ const App = {
     
     this._updateNoTargetHint();
     Utils.showInfo('Isochrone wird berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
       buckets: CONFIG.ISOCHRONE_BUCKETS,
       profile: CONFIG.PROFILE
@@ -1317,110 +996,10 @@ const App = {
     Utils.showInfo('', false);
   },
   
-  /**
-   * Behandelt aktualisierte Route (delegiert an RouteHandler)
-   */
-  _handleRouteUpdated(data) {
-    RouteHandler.handleRouteUpdated(data);
-  },
   
-  /**
-   * Histogramm mit aktuellem State neu zeichnen (z. B. nach Modus-Umschaltung)
-   */
-  _refreshHistogram() {
-    const lastTarget = State.getLastTarget();
-    if (lastTarget) {
-      const updatedStarts = State.getLastStarts();
-      let routeData = State.getAllRouteData();
-      let routeDistances = (State.getAllRouteResponses?.() || []).map(r => r?.distance ?? 0);
-      const targetRoutes = State.getTargetRoutes();
-      if (targetRoutes && targetRoutes.length > 0) {
-        const tr = targetRoutes.find(t => TargetService.isEqual(t.target, lastTarget));
-        if (tr) {
-          if (tr.routeData) routeData = tr.routeData;
-          routeDistances = RouteService.getRouteDistances(tr);
-        }
-      }
-      Visualization.updateDistanceHistogram(updatedStarts, lastTarget, { routeData: routeData || [], routeDistances });
-    }
-  },
   
-  /**
-   * Behandelt Config-Änderungen
-   */
-  _handleConfigChanged() {
-    // Reagieren auf Config-Änderungen
-    TargetsList.toggle(CONFIG.REMEMBER_TARGETS);
-  },
   
-  /**
-   * Zeichnet aktuelle Routen neu
-   */
-  _redrawCurrentRoutes() {
-    const allRouteData = State.getAllRouteData();
-    const allRouteResponses = State.getAllRouteResponses();
-    const colors = State.getLastColors();
-    const lastStarts = State.getLastStarts();
-    const lastTarget = State.getLastTarget();
-    
-    // Routen neu zeichnen, wenn Route-Daten vorhanden sind
-    if (allRouteData.length > 0 || (allRouteResponses && allRouteResponses.length > 0)) {
-      MapRenderer.clearRoutes();
-      
-      // Startpunkte neu zeichnen (mit neuer Größe basierend auf Modus)
-      if (lastStarts && colors && lastTarget) {
-        Visualization.drawStartPoints(lastStarts, colors, lastTarget);
-        Visualization.toggleStartPointsVisibility();
-      }
-      
-      RouteRenderer.drawRoutesForTarget(allRouteData, allRouteResponses, colors);
-    }
-  },
   
-  /**
-   * Berechnet Routen neu (z.B. nach Profilwechsel)
-   */
-  async recalculateRoutes() {
-    const lastTarget = State.getLastTarget();
-    if (lastTarget) {
-      // Alte Routen entfernen (bevor neue berechnet werden)
-      if (isRememberMode()) {
-        // Im "Zielpunkte merken" Modus: Routen zum aktuellen Zielpunkt entfernen
-        const targetRoutes = State.getTargetRoutes();
-        const targetIndex = targetRoutes.findIndex(tr => 
-          TargetService.isEqual(tr.target, lastTarget)
-        );
-        if (targetIndex >= 0) {
-          const oldRouteInfo = targetRoutes[targetIndex];
-          if (oldRouteInfo && oldRouteInfo.routePolylines) {
-            MapRenderer.removePolylines(oldRouteInfo.routePolylines);
-          }
-        }
-        // Alle Polylines entfernen (werden neu gezeichnet mit allen Zielpunkten)
-        MapRenderer.clearRoutes();
-      } else {
-        // Im normalen Modus: Alle Routen entfernen
-        const routePolylines = State.getRoutePolylines();
-        MapRenderer.removePolylines(routePolylines);
-        State.setRoutePolylines([]);
-        MapRenderer.clearRoutes();
-      }
-      
-      // Startpunkte wiederverwenden
-      const routeInfo = await RouteService.calculateRoutes(lastTarget, { reuseStarts: true });
-      if (routeInfo) {
-        // Im "Zielpunkte merken" Modus: Routen zum Zielpunkt aktualisieren
-        if (isRememberMode()) {
-          // RouteInfo enthält bereits die neuen Routen, werden in RouteService gespeichert
-          // Jetzt alle Routen neu zeichnen
-          RouteRenderer.drawAllTargetRoutes();
-        } else {
-          // Visualisierung aktualisieren
-          RouteHandler.handleRoutesCalculated({ target: lastTarget, routeInfo });
-        }
-      }
-    }
-  },
   
   /**
    * Richtet Panel-Ein-/Ausklappen ein
@@ -1445,7 +1024,7 @@ const App = {
 };
 
 // ==== Start ====
-// Warte bis DOM und Leaflet geladen sind
+// Warte, bis das DOM geladen ist
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => App.init());
 } else {

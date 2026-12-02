@@ -206,8 +206,7 @@ html, body {
   white-space: nowrap;
 }
 
-.overlay-tile:disabled,
-.overlay-tile.overlay-tile--disabled {
+.overlay-tile:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   pointer-events: auto;
@@ -489,8 +488,7 @@ html, body {
 }
 /* Inhalt unter Blocktitel optisch eingerückt */
 .config-block > .config-group,
-.config-block > .config-group-inline,
-.config-block > .legend {
+.config-block > .config-group-inline {
   padding-left: 14px;
   border-left: 2px solid #e8ecf2;
   margin-left: 0;
@@ -498,18 +496,6 @@ html, body {
 .config-block > .config-group:first-of-type,
 .config-block > .config-group-inline:first-of-type {
   margin-top: 0;
-}
-
-.config-group-export {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #eee;
-}
-
-.config-separator {
-  height: 1px;
-  background: #eee;
-  margin: 12px 15px;
 }
 
 /* GitHub Links */
@@ -569,25 +555,7 @@ html, body {
   margin-bottom: 0;
 }
 
-.config-group-with-border {
-  padding-top: 12px;
-  border-top: 1px solid #eee;
-  margin-top: 12px;
-}
-
 /* Zeile mit Label + Info-Icon (z. B. Quellenangabe Einwohner) */
-.config-group-label-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-.config-group-label-row .config-group-label {
-  margin-bottom: 0;
-  font-weight: 500;
-  font-size: 13px;
-  color: #555;
-}
 .info-hint {
   position: relative;
   display: inline-flex;
@@ -727,116 +695,6 @@ html, body {
 }
 
 /* ============================================
-   BUTTONS - DISTRIBUTION
-   ============================================ */
-
-.distribution-buttons {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.dist-btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background: white;
-  color: #666;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-size: 12px;
-}
-
-.dist-btn:hover {
-  border-color: #0066ff;
-  background: #f5f8ff;
-  color: #0066ff;
-}
-
-.dist-btn:focus-visible {
-  outline: 2px solid #0066ff;
-  outline-offset: 2px;
-}
-
-.dist-btn.active {
-  border-color: #0066ff;
-  background: #0066ff;
-  color: white;
-}
-
-.dist-btn svg {
-  display: block;
-}
-
-/* ============================================
-   HISTOGRAM
-   ============================================ */
-
-.histogram-mode-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.histogram-mode-label {
-  font-size: 13px;
-  color: #444;
-  flex-shrink: 0;
-}
-
-.histogram-mode-buttons {
-  display: flex;
-  gap: 4px;
-}
-
-.histogram-mode-btn {
-  flex: 1;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-family: inherit;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background: #fff;
-  color: #555;
-  cursor: pointer;
-}
-
-.histogram-mode-btn:hover {
-  border-color: #0066ff;
-  background: #f5f8ff;
-  color: #0066ff;
-}
-
-.histogram-mode-btn:focus-visible {
-  outline: 2px solid #0066ff;
-  outline-offset: 2px;
-}
-
-.histogram-mode-btn.active {
-  border-color: #0066ff;
-  background: #0066ff;
-  color: white;
-}
-
-.histogram-mode-btn[data-mode="route"].active {
-  border-color: #0a7d3a;
-  background: #0a7d3a;
-}
-
-#distance-histogram {
-  width: 100%;
-  height: 120px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background: #f9f9f9;
-}
-
-/* ============================================
    SWITCHES / TOGGLES
    ============================================ */
 
@@ -896,12 +754,6 @@ html, body {
 
 .switch-toggle input[type="checkbox"]:focus-visible + .switch-slider {
   box-shadow: 0 0 0 2px #0066ff;
-}
-
-.switch-toggle label .switch-icon {
-  display: block;
-  flex-shrink: 0;
-  opacity: 0.7;
 }
 
 .switch-text {
@@ -1000,98 +852,6 @@ html, body {
   border-radius: 4px;
   background: white;
   box-sizing: border-box;
-}
-
-/* ============================================
-   LEGEND & COLORMAP
-   ============================================ */
-
-.legend {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid #eee;
-}
-
-.legend-title {
-  font-size: 11px;
-  font-weight: 600;
-  color: #666;
-  margin-bottom: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.legend-gradient {
-  margin-bottom: 4px;
-}
-
-.legend-gradient-bar {
-  height: 20px;
-  width: 100%;
-  border-radius: 4px;
-  background: linear-gradient(to right, 
-    rgb(253, 231, 37) 0%,
-    rgb(181, 222, 43) 11.11%,
-    rgb(110, 206, 88) 22.22%,
-    rgb(53, 183, 121) 33.33%,
-    rgb(31, 158, 137) 44.44%,
-    rgb(38, 130, 142) 55.56%,
-    rgb(49, 104, 142) 66.67%,
-    rgb(62, 73, 137) 77.78%,
-    rgb(72, 40, 120) 88.89%,
-    rgb(68, 1, 84) 100%
-  );
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
-  transition: box-shadow 0.2s;
-}
-
-.legend-gradient-bar:hover {
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 2px rgba(0, 102, 255, 0.3);
-}
-
-.legend-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: #888;
-  margin-bottom: 8px;
-}
-
-/* Colormap Preview */
-.colormap-preview-container {
-  display: none;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.colormap-preview-container.show {
-  display: grid;
-}
-
-.colormap-preview {
-  cursor: pointer;
-  border: 2px solid transparent;
-  border-radius: 4px;
-  padding: 2px;
-  transition: all 0.2s;
-}
-
-.colormap-preview:hover {
-  border-color: #0066ff;
-  transform: translateY(-1px);
-}
-
-.colormap-preview.active {
-  border-color: #0066ff;
-  box-shadow: 0 0 0 2px rgba(0, 102, 255, 0.2);
-}
-
-.colormap-preview-bar {
-  height: 16px;
-  width: 100%;
-  border-radius: 2px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 /* ============================================
@@ -1265,80 +1025,6 @@ html, body {
   margin-bottom: 0;
 }
 
-.target-item-label {
-  font-weight: 500;
-  color: #333;
-  flex: 0 0 auto;
-  margin-right: 8px;
-}
-
-.target-item-coords {
-  flex: 1;
-  color: #666;
-  font-size: 11px;
-  font-family: monospace;
-  text-align: right;
-}
-
-.target-item-buttons {
-  display: flex;
-  gap: 4px;
-  flex: 0 0 auto;
-  margin-left: 8px;
-}
-
-.target-item-edit {
-  flex: 0 0 auto;
-  padding: 2px 6px;
-  background: #3b82f6;
-  color: white;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 11px;
-  transition: background-color 0.2s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.target-item-edit:hover {
-  background: #2563eb;
-}
-
-.target-item-edit svg {
-  width: 12px;
-  height: 12px;
-}
-
-.target-item-remove {
-  flex: 0 0 auto;
-  padding: 2px 6px;
-  background: #ef4444;
-  color: white;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 11px;
-  transition: background-color 0.2s;
-}
-
-.target-item-remove:hover {
-  background: #dc2626;
-}
-
-.target-item-highlighted {
-  border: 2px solid #ef4444 !important;
-  background: #fff5f5 !important;
-  box-shadow: 0 0 8px rgba(239, 68, 68, 0.3);
-}
-
-.target-item-selected {
-  border: 2px solid #3b82f6 !important;
-  background: #eff6ff !important;
-}
-
 /* Gespeicherte Isochronen-Startpunkte: Hover/Highlight (Liste ↔ Karte vis-à-vis) */
 .saved-isochrone-row {
   cursor: default;
@@ -1391,27 +1077,6 @@ html, body {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-/* ============================================
-   TOOLTIPS
-   ============================================ */
-
-.route-distance-tooltip {
-  font-size: 12px;
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-.aggregated-route-tooltip {
-  background-color: rgba(0, 0, 0, 0.8);
-  color: white;
-  border: none;
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 
 /* ============================================
@@ -1492,34 +1157,6 @@ html, body {
   height: 1px;
   background-color: #404040;
   margin: 6px 0;
-}
-
-/* ============================================
-   TARGET TOOLTIP
-   ============================================ */
-
-.target-tooltip {
-  background-color: rgba(0, 0, 0, 0.8);
-  color: white;
-  border: none;
-  border-radius: 4px;
-  padding: 4px 8px;
-}
-
-/* Target Marker Highlighting */
-.target-marker-highlighted {
-  filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.8)) drop-shadow(0 0 4px rgba(239, 68, 68, 0.6));
-  transform: scale(1.15);
-  transition: transform 0.2s ease, filter 0.2s ease;
-  z-index: 1000 !important;
-  font-size: 12px;
-  font-weight: 600;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-}
-
-.target-marker-selected {
-  filter: drop-shadow(0 0 6px rgba(59, 130, 246, 0.8)) drop-shadow(0 0 2px rgba(59, 130, 246, 0.6));
-  transition: filter 0.2s ease;
 }
 
 /* ============================================
@@ -1767,11 +1404,6 @@ html, body {
   border-bottom: 1px solid #eee;
 }
 
-.modal-icon {
-  color: #f59e0b;
-  flex-shrink: 0;
-}
-
 .modal-title {
   margin: 0;
   font-size: 20px;
@@ -1829,15 +1461,6 @@ html, body {
 
 .modal-btn-primary:hover {
   background: #0052cc;
-}
-
-.modal-btn-secondary {
-  background: #f3f4f6;
-  color: #333;
-}
-
-.modal-btn-secondary:hover {
-  background: #e5e7eb;
 }
 
 /* Transit Time Picker */

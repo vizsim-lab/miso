@@ -18,77 +18,12 @@ const API = {
     return CONFIG?.TRANSIT_PROFILE_ENABLED !== false;
   },
 
-  async fetchRoute(startLatLng, endLatLng) {
-    const routeProfile = this._isTransitProfile(CONFIG.PROFILE) ? 'foot' : CONFIG.PROFILE;
-    const body = {
-      profile: routeProfile,
-      points: [
-        Geo.llToGhPoint(startLatLng[0], startLatLng[1]),
-        Geo.llToGhPoint(endLatLng[0], endLatLng[1]),
-      ],
-      points_encoded: false, // Wichtig: unencoded coordinates zurückgeben
-      instructions: false, // Nicht benötigt
-      elevation: false
-    };
-
-    const res = await fetch(CONFIG.GH_ROUTE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(`Route-Fehler ${res.status}: ${txt.slice(0,200)}`);
-    }
-
-    const data = await res.json();
-    return data;
-  },
-  
-  extractRouteCoordinates(ghResponse) {
-    const path = ghResponse.paths?.[0];
-    if (!path) {
-      return null;
-    }
-
-    let coords = null;
-    
-    // Versuche verschiedene Formate
-    if (path.points?.coordinates) {
-      coords = path.points.coordinates;
-    } else if (path.geometry?.coordinates) {
-      coords = path.geometry.coordinates;
-    } else if (path.points && typeof path.points === 'string') {
-      return null;
-    }
-
-    if (!coords || !coords.length) {
-      return null;
-    }
-
-    // GraphHopper gibt [lon, lat] zurück, konvertiere zu [lat, lon]
-    return coords.map(([lon, lat]) => [lat, lon]);
-  },
-
-  /**
-   * Liest die Routenlänge in Metern aus der GraphHopper-Response (paths[0].distance).
-   * @param {Object} ghResponse - Response von POST /route
-   * @returns {number|null} - Distanz in Metern oder null
-   * @see https://docs.graphhopper.com/openapi/routing/postroute
-   */
-  extractRouteDistance(ghResponse) {
-    const path = ghResponse.paths?.[0];
-    if (path == null || typeof path.distance !== 'number') return null;
-    return path.distance;
-  },
-
   /**
    * Isochrone abfragen:
    * - Standard: GraphHopper-Server (GET /isochrone)
    * - ÖPNV-Profil: Transitous one-to-all (approximiert zu Polygonen)
    * @param {[number, number]} point - [lat, lng]
-   * @param {Object} options - { time_limit (Sekunden), buckets, profile, reverse_flow }
+   * @param {Object} options - { time_limit (Sekunden), buckets, profile, reverse_flow, signal (AbortSignal) }
    * @returns {Promise<Object>} - Response mit polygons (GeoJSON FeatureCollection)
    */
   async fetchIsochrone(point, options = {}) {
@@ -99,7 +34,7 @@ const API = {
       if (!this._isTransitEnabled()) {
         throw new Error('ÖPNV-Profil ist deaktiviert (TRANSIT_PROFILE_ENABLED / GitHub-Pages-Auto-Disable).');
       }
-      return this._fetchTransitousIsochrone(point, { timeLimit, buckets });
+      return this._fetchTransitousIsochrone(point, { timeLimit, buckets, signal: options.signal });
     }
 
     const reverseFlow = options.reverse_flow !== undefined ? options.reverse_flow : false;
@@ -114,7 +49,7 @@ const API = {
     });
 
     const url = `${CONFIG.GH_ISOCHRONE_URL}?${params}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: options.signal });
 
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
@@ -190,7 +125,9 @@ const API = {
         const tSec = this._pickTravelTimeSeconds(it);
         if (!coord || tSec == null || !Number.isFinite(tSec)) return null;
         if (!Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) return null;
-        return { coord, tSec };
+        // MOTIS: k = Anzahl genutzter Verbindungen (0 = ohne ÖPNV, nur zu Fuß; 1 = direkt; 2 = 1 Umstieg …)
+        const k = (it && it.k != null && Number.isFinite(Number(it.k))) ? Number(it.k) : null;
+        return { coord, tSec, k };
       })
       .filter(Boolean);
 
@@ -229,7 +166,13 @@ const API = {
     return arr.map((p) => ({ ...p, tSec: p.tSec * factor }));
   },
 
-  _buildTransitousBucketPolygons(points, { timeLimit, buckets }) {
+  /**
+   * Baut Bucket-Polygone aus erreichbaren Haltestellen: um jede Haltestelle ein Fußweg-Puffer
+   * mit der Restzeit. Fußweg max. CONFIG.TRANSITOUS_MAX_PRE_POST_WALK_SEC (Vorweg gesamt bzw. Nachweg).
+   * @param {Array<{coord:[number,number], tSec:number, k:(number|null)}>} points
+   * @param {{ timeLimit:number, buckets:number, origin?:[number,number] }} opts - origin = Startpunkt [lat, lng]
+   */
+  _buildTransitousBucketPolygons(points, { timeLimit, buckets, origin }) {
     if (typeof turf === 'undefined') {
       throw new Error('Turf.js fehlt: ÖPNV-Isochronen benötigen Turf für Buffer/Union.');
     }
@@ -245,6 +188,10 @@ const API = {
       .filter((p) => p.tSec <= totalSec)
       .sort((a, b) => a.tSec - b.tSec)
       .slice(0, maxPoints);
+    // Startpunkt selbst als Quelle: von dort kann man direkt zu Fuß los (nicht nur über Haltestellen).
+    if (Array.isArray(origin) && origin.length === 2 && Number.isFinite(Number(origin[0])) && Number.isFinite(Number(origin[1]))) {
+      reachable.unshift({ coord: [Number(origin[1]), Number(origin[0])], tSec: 0, k: 0 });
+    }
 
     const out = [];
     for (let bucket = 0; bucket < bucketCount; bucket++) {
@@ -254,12 +201,13 @@ const API = {
       reachable.forEach((p) => {
         if (p.tSec > thresholdSec) return;
         let remaining = Math.max(0, thresholdSec - p.tSec);
-        // Punkte nahe dem Start (nur Fußweg): Restzeit-Puffer auf verbleibendes Vorweg-Budget begrenzen (max 15 Min. ab Start)
-        if (p.tSec <= maxWalkSec) {
-          remaining = Math.min(remaining, maxWalkSec - p.tSec);
-        } else {
-          // Punkte nach ÖPNV: Nachweg max. 15 Min.
+        const usedTransit = (p.k != null) ? p.k > 0 : p.tSec > maxWalkSec; // ohne k: alte Zeit-Heuristik
+        if (usedTransit) {
+          // Nach ÖPNV-Fahrt: Nachweg max. 15 Min.
           remaining = Math.min(remaining, maxWalkSec);
+        } else {
+          // Nur zu Fuß erreicht: Fußweg insgesamt max. 15 Min. ab Start
+          remaining = Math.min(remaining, Math.max(0, maxWalkSec - p.tSec));
         }
         const radiusM = remaining * walkSpeedMps;
         if (radiusM < minRadiusM) return;
@@ -366,7 +314,7 @@ const API = {
       || s.includes('keine isochrone');
   },
 
-  async _fetchTransitousIsochrone(point, { timeLimit, buckets }) {
+  async _fetchTransitousIsochrone(point, { timeLimit, buckets, signal }) {
     const maxTravelTimeMin = Math.max(1, Math.round((timeLimit || 600) / 60));
     const params = this._buildTransitousParams(point, maxTravelTimeMin);
 
@@ -381,7 +329,8 @@ const API = {
       try {
         const res = await fetch(url, {
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: { Accept: 'application/json' },
+          signal
         });
         if (!res.ok) {
           const txt = await res.text().catch(() => '');
@@ -406,6 +355,8 @@ const API = {
         lastErr = null;
         break;
       } catch (err) {
+        // Abgebrochen (neuere Anfrage): keine weiteren Endpunkte probieren.
+        if (err?.name === 'AbortError') throw err;
         lastErr = err;
         const msg = String(err?.message || '').toLowerCase();
         if (msg.includes('cors') || msg.includes('networkerror') || msg.includes('failed to fetch')) {
@@ -432,7 +383,7 @@ const API = {
       timeLimitSec: timeLimit,
       maxTravelTimeMin
     });
-    const polygons = this._buildTransitousBucketPolygons(normalizedPoints, { timeLimit, buckets });
+    const polygons = this._buildTransitousBucketPolygons(normalizedPoints, { timeLimit, buckets, origin: point });
     if (!polygons.length) {
       throw new Error('Transitous: Keine Isochronen-Polygone aus den erreichbaren Punkten erzeugt.');
     }

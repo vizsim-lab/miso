@@ -1,4 +1,4 @@
-// ==== Overlap-Renderer: Überlappung + Systemoptimale Einzugsgebiete ====
+// ==== Overlap-Renderer: Überlappung + Systemoptimal (Summe der Reisezeiten) ====
 // Benötigt Turf.js (intersect, union, difference)
 const OVERLAP_COLOR = '#1a1a2e';
 const OVERLAP_FILL_OPACITY = 0.35;
@@ -84,7 +84,8 @@ const OverlapRenderer = {
         const turfFeat = this._toTurfFeature(feat);
         if (turfFeat) features.push(turfFeat);
       }
-      if (features.length < 2) continue;
+      // „Von allen erreichbar“: jeder Startpunkt muss diesen Bucket haben.
+      if (features.length < savedIsochrones.length) continue;
 
       let intersection = features[0];
       for (let i = 1; i < features.length; i++) {
@@ -118,46 +119,25 @@ const OverlapRenderer = {
     // Größte Überlappung (längste Zeit) zuerst zeichnen → unten; kleinste (kürzeste Zeit) zuletzt → oben
     const sorted = [...overlapResults].sort((a, b) => b.bucket - a.bucket);
     sorted.forEach(({ feature, timeLabel }) => {
-      const geom = feature.geometry;
-      if (geom.type === 'Polygon' && geom.coordinates && geom.coordinates[0]) {
-        const latlngs = geom.coordinates[0].map(c => [c[1], c[0]]);
-        const poly = MapRenderer.createPolygon(latlngs, {
-          color: OVERLAP_COLOR,
-          fillColor: OVERLAP_COLOR,
-          fillOpacity: OVERLAP_FILL_OPACITY,
-          weight: OVERLAP_WEIGHT,
-          dashArray: '6,4'
-        });
-        poly._isOverlapLayer = true;
-        poly.bindTooltip('Von allen erreichbar: ' + timeLabel, {
-          permanent: false,
-          direction: 'top',
-          className: 'isochrone-tooltip overlap-tooltip'
-        });
-        poly.addTo(layerGroup);
-        layers.push(poly);
-      } else if (geom.type === 'MultiPolygon' && geom.coordinates) {
-        geom.coordinates.forEach(ring => {
-          if (ring && ring[0]) {
-            const latlngs = ring[0].map(c => [c[1], c[0]]);
-            const poly = MapRenderer.createPolygon(latlngs, {
-              color: OVERLAP_COLOR,
-              fillColor: OVERLAP_COLOR,
-              fillOpacity: OVERLAP_FILL_OPACITY,
-              weight: OVERLAP_WEIGHT,
-              dashArray: '6,4'
-            });
-            poly._isOverlapLayer = true;
-            poly.bindTooltip('Von allen erreichbar: ' + timeLabel, {
-              permanent: false,
-              direction: 'top',
-              className: 'isochrone-tooltip overlap-tooltip'
-            });
-            poly.addTo(layerGroup);
-            layers.push(poly);
-          }
-        });
-      }
+      const geom = feature && feature.geometry;
+      if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) return;
+      // Ganze Geometrie (inkl. Löcher) als ein Layer – nicht nur die Außenringe einzeln.
+      const poly = MapRenderer.createGeoJsonGeometryLayer(geom, {
+        color: OVERLAP_COLOR,
+        fillColor: OVERLAP_COLOR,
+        fillOpacity: OVERLAP_FILL_OPACITY,
+        weight: OVERLAP_WEIGHT,
+        dashArray: '6,4'
+      });
+      if (!poly) return;
+      poly._isOverlapLayer = true;
+      poly.bindTooltip('Von allen erreichbar: ' + timeLabel, {
+        permanent: false,
+        direction: 'top',
+        className: 'isochrone-tooltip overlap-tooltip'
+      });
+      poly.addTo(layerGroup);
+      layers.push(poly);
     });
     return layers;
   },
@@ -373,10 +353,11 @@ const OverlapRenderer = {
   },
 
   /**
-   * Systemoptimale Einzugsgebiete: Pro (Start, Bucket) die Fläche, die dieser Start
-   * am schnellsten erreicht (ohne Flächen, die ein anderer Start schneller erreicht).
+   * Systemoptimal: Teilt die von allen Starts erreichbare Fläche nach der Kombination der
+   * Zeit-Buckets (ein Bucket pro Start) auf und bewertet jede Teilfläche mit der Summe der
+   * Reisezeiten (Bucket-Mitten). Niedrige Summe = guter gemeinsamer Ort (z. B. Treffpunkt).
    * @param {Array} savedIsochrones - [{ polygons, time_limit, buckets, color }, ...]
-   * @returns {Array} - [{ startIndex, bucket, timeLabel, feature, color }, ...] (feature kann Polygon/MultiPolygon sein)
+   * @returns {Array} - [{ feature, bucketIndices, timeLabels, sumSec, avgSec, computePath }, ...]
    */
   computeSystemOptimalCatchments(savedIsochrones, options = {}) {
     // Fast path: Hex/H3 vorhanden -> Set-basierte Partitionierung
@@ -501,7 +482,7 @@ const OverlapRenderer = {
   },
 
   /**
-   * Zeichnet systemoptimale Einzugsgebiete (pro Start/Bucket mit Startfarbe).
+   * Zeichnet die Systemoptimal-Teilflächen (grün = geringe, rot = hohe Summe der Reisezeiten).
    * @param {Array} catchmentResults - Ergebnis von computeSystemOptimalCatchments
    * @param {Array} savedIsochrones - für Start-Labels
    * @returns {Object[]}
@@ -561,92 +542,38 @@ const OverlapRenderer = {
         weight: isVeryGood ? 3 : 2,
         opacity: 0.9
       };
-      if (geom.type === 'Polygon' && geom.coordinates && geom.coordinates[0]) {
-        const latlngs = geom.coordinates[0].map(c => [c[1], c[0]]);
-        const poly = MapRenderer.createPolygon(latlngs, opts);
-        poly._isOverlapLayer = true;
-        poly.bindTooltip(tooltipHtml, {
-          permanent: false,
-          direction: 'top',
-          sticky: true,
-          offset: [0, -8],
-          className: 'isochrone-tooltip overlap-tooltip'
-        });
-        // Tooltip zuerst, dann (leicht) Rand highlighten – ohne Extra-Layer
-        const _origHoverStyle = {
-          weight: poly.options?.weight ?? opts.weight ?? 2,
-          opacity: poly.options?.opacity ?? opts.opacity ?? 0.9,
-          color: poly.options?.color ?? opts.color ?? '#444'
-        };
-        const clearHover = () => {
-          try {
-            poly.setStyle({
-              weight: _origHoverStyle.weight,
-              opacity: _origHoverStyle.opacity,
-              color: _origHoverStyle.color
-            });
-          } catch (_) {}
-        };
-        poly.on('mouseover', () => {
-          if (poly.openTooltip) poly.openTooltip();
-          try {
-            poly.setStyle({
-              weight: (_origHoverStyle.weight || 2) + 1,
-              opacity: 1,
-              color: '#444'
-            });
-          } catch (_) {}
-        });
-        poly.on('mouseout', clearHover);
-        poly.on('tooltipclose', clearHover);
-        poly.on('remove', clearHover);
-        poly.addTo(layerGroup);
-        layers.push(poly);
-      } else if (geom.type === 'MultiPolygon' && geom.coordinates) {
-        geom.coordinates.forEach(ring => {
-          if (ring && ring[0]) {
-            const latlngs = ring[0].map(c => [c[1], c[0]]);
-            const poly = MapRenderer.createPolygon(latlngs, opts);
-            poly._isOverlapLayer = true;
-            poly.bindTooltip(tooltipHtml, {
-              permanent: false,
-              direction: 'top',
-              sticky: true,
-              offset: [0, -8],
-              className: 'isochrone-tooltip overlap-tooltip'
-            });
-            const _origHoverStyle = {
-              weight: poly.options?.weight ?? opts.weight ?? 2,
-              opacity: poly.options?.opacity ?? opts.opacity ?? 0.9,
-              color: poly.options?.color ?? opts.color ?? '#444'
-            };
-            const clearHover = () => {
-              try {
-                poly.setStyle({
-                  weight: _origHoverStyle.weight,
-                  opacity: _origHoverStyle.opacity,
-                  color: _origHoverStyle.color
-                });
-              } catch (_) {}
-            };
-            poly.on('mouseover', () => {
-              if (poly.openTooltip) poly.openTooltip();
-              try {
-                poly.setStyle({
-                  weight: (_origHoverStyle.weight || 2) + 1,
-                  opacity: 1,
-                  color: '#444'
-                });
-              } catch (_) {}
-            });
-            poly.on('mouseout', clearHover);
-            poly.on('tooltipclose', clearHover);
-            poly.on('remove', clearHover);
-            poly.addTo(layerGroup);
-            layers.push(poly);
-          }
-        });
-      }
+      if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) return;
+      // Ganze Geometrie (inkl. Löcher) als ein Layer – nicht nur die Außenringe einzeln.
+      const poly = MapRenderer.createGeoJsonGeometryLayer(geom, opts);
+      if (!poly) return;
+      poly._isOverlapLayer = true;
+      poly.bindTooltip(tooltipHtml, {
+        permanent: false,
+        direction: 'top',
+        sticky: true,
+        offset: [0, -8],
+        className: 'isochrone-tooltip overlap-tooltip'
+      });
+      // Tooltip zuerst, dann (leicht) Rand highlighten – ohne Extra-Layer
+      const origHoverStyle = {
+        weight: poly.options?.weight ?? opts.weight ?? 2,
+        opacity: poly.options?.opacity ?? opts.opacity ?? 0.9,
+        color: poly.options?.color ?? opts.color ?? '#444'
+      };
+      const clearHover = () => {
+        try { poly.setStyle(origHoverStyle); } catch (_) {}
+      };
+      poly.on('mouseover', () => {
+        if (poly.openTooltip) poly.openTooltip();
+        try {
+          poly.setStyle({ weight: (origHoverStyle.weight || 2) + 1, opacity: 1, color: '#444' });
+        } catch (_) {}
+      });
+      poly.on('mouseout', clearHover);
+      poly.on('tooltipclose', clearHover);
+      poly.on('remove', clearHover);
+      poly.addTo(layerGroup);
+      layers.push(poly);
     });
     return layers;
   },

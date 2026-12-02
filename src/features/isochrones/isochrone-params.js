@@ -1,9 +1,21 @@
 // ==== Isochrone-Parameter Helper ====
 const IsochroneParams = {
+  /**
+   * Erlaubte Bucket-Größen (Min.) = die Optionen des Auswahlfelds, damit Code und UI nicht auseinanderlaufen.
+   * @param {string} selectId - ID des <select> (Hauptpanel oder Bearbeiten-Dialog)
+   * @returns {number[]}
+   */
+  allowedBucketSizes(selectId = 'config-isochrone-bucket-size') {
+    const el = document.getElementById(selectId);
+    const sizes = el ? Array.from(el.options || []).map(o => parseInt(o.value, 10)).filter(v => v > 0) : [];
+    return sizes.length ? sizes : [5, 10, 20];
+  },
+
   getBucketSizeMin() {
     const el = document.getElementById('config-isochrone-bucket-size');
     const v = el ? parseInt(el.value, 10) : 5;
-    const size = [1, 2, 3, 5, 10].includes(v) ? v : 5;
+    const allowed = this.allowedBucketSizes();
+    const size = allowed.includes(v) ? v : allowed[0];
     if (CONFIG) CONFIG.ISOCHRONE_BUCKET_SIZE_MIN = size;
     return size;
   },
@@ -26,9 +38,8 @@ const IsochroneParams = {
   },
 
   getFromUI() {
-    const bucketEl = document.getElementById('config-isochrone-bucket-size');
     const timeEl = document.getElementById('config-isochrone-time');
-    const bucketSizeMin = parseInt(bucketEl?.value || '5', 10) || 5;
+    const bucketSizeMin = this.getBucketSizeMin();
     let timeMin = parseInt(timeEl?.value || '10', 10) || 10;
     timeMin = Math.round(timeMin / bucketSizeMin) * bucketSizeMin;
     timeMin = Math.max(bucketSizeMin, Math.min(120, timeMin));
