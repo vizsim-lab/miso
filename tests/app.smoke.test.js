@@ -184,13 +184,24 @@ describe('App-Durchlauf (jsdom)', () => {
     expect([it2.time_limit, it2.buckets]).toEqual([3600, 3]);
   });
 
-  it('gemischte Bucket-Größen: Hinweis statt falscher Flächen', async () => {
+  it('gemischte Bucket-Größen: Überlappung wird über Minuten verglichen', async () => {
     changeValue('config-optimization-mode', 'overlap'); await idle(300);
-    expect(el('optimization-status').textContent).toMatch(/Unterschiedliche Bucket-Größen/);
-    expect(State.getOverlapPolygonLayers()).toHaveLength(0);
+    expect(el('optimization-status').textContent).toBe('Ausgewählt: 3 Startpunkte.');
+    expect(State.getOverlapPolygonLayers().length).toBeGreaterThan(0);
   });
 
-  it('Überlappung wird gezeichnet, sobald die Bucket-Größen passen', async () => {
+  it('Zeitbudget-Regler in Minuten begrenzt die Überlappung', async () => {
+    const range = el('config-opt-global-budget');
+    expect([range.min, range.max, range.step]).toEqual(['5', '60', '5']);
+    range.value = '20'; range.dispatchEvent(new Event('input')); await idle(400);
+    expect(el('config-opt-global-budget-label').textContent).toBe('Max. Zeit: 20 min');
+    // Start 3 hat 20-min-Buckets: gemeinsame Fläche gibt es nur genau bei 20 min
+    expect(State.getOverlapPolygonLayers()).toHaveLength(1);
+    range.value = range.max; range.dispatchEvent(new Event('input')); await idle(400);
+    expect(State.getOptimizationSettings().globalBudgetMin).toBeNull();
+  });
+
+  it('Überlappung nach Bearbeiten neu gerechnet', async () => {
     await App._onEditSavedIsochroneConfig(2, { time_limit: 1800, buckets: 6, profile: 'bike', color: '#ef4444' }); await idle(300);
     expect(State.getOverlapPolygonLayers().length).toBeGreaterThan(0);
   });
@@ -211,6 +222,24 @@ describe('App-Durchlauf (jsdom)', () => {
     expect(State.getOverlapPolygonLayers().length).toBeGreaterThan(0);
     changeValue('config-optimization-mode', 'none'); await idle();
     expect(State.getOverlapPolygonLayers()).toHaveLength(0);
+  });
+
+  it('Einzugsgebiete: eine Fläche je schnellstem Start (plus Gleichstand)', async () => {
+    changeValue('config-optimization-mode', 'catchments'); await idle(500);
+    const layers = State.getOverlapPolygonLayers();
+    expect(layers.length).toBeGreaterThanOrEqual(3);
+    expect(layers.length).toBeLessThanOrEqual(7);
+    changeValue('config-optimization-mode', 'none'); await idle();
+  });
+
+  it('Hex-Raster aus/an wirkt sofort, ohne neue Abfrage', async () => {
+    const n = fetchLog.length;
+    setCheckbox('config-isochrone-hex-snap', false); await idle(400);
+    expect(State.getSavedIsochrones().every(it => !it.polygons[0].properties._hex_snapped)).toBe(true);
+    setCheckbox('config-isochrone-hex-snap', true); await idle(400);
+    expect(State.getSavedIsochrones().every(it => it.polygons[0].properties._hex_snapped)).toBe(true);
+    expect(State.getSavedIsochrones().every(it => it.field.cells.length > 0)).toBe(true);
+    expect(fetchLog.length).toBe(n);
   });
 
   it('Löschen entfernt Startpunkt und Marker', async () => {
@@ -241,6 +270,8 @@ describe('App-Durchlauf (jsdom)', () => {
     const r = State.getLastIsochroneResult();
     expect(r.profile).toBe('transit');
     expect(r.polygons.length).toBeGreaterThan(0);
+    expect(r.polygons.every(p => p.properties._hex_snapped)).toBe(true);
+    expect(r.source.kind).toBe('transit');
   });
 
   it('keine Konsolenfehler', () => {

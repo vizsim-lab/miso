@@ -1,6 +1,7 @@
 # Miso – Isochronen
 
-Web-Anwendung zur Berechnung und Darstellung von **Isochronen** (Erreichbarkeitsflächen) auf einer Karte mit **MapLibre GL JS**. Nutzt GraphHopper (Straßenprofile), Transitous one-to-all (ÖPNV, approximiert) und OpenStreetMap (Overpass) für POI-Suchen.
+Web-Anwendung zur Berechnung und Darstellung von **Isochronen** (Erreichbarkeitsflächen) auf einer Karte mit **MapLibre GL JS**. Nutzt GraphHopper (Straßenprofile), Transitous one-to-all (ÖPNV) und OpenStreetMap (Overpass) für POI-Suchen.
+Jede Isochrone wird zu einem **Zeitfeld** auf einem H3-Hex-Raster (Reisezeit pro Zelle); Überlappung und Systemoptimal rechnen darauf in einem Web Worker.
 
 ## Features
 
@@ -8,7 +9,8 @@ Web-Anwendung zur Berechnung und Darstellung von **Isochronen** (Erreichbarkeits
 - **Bucket-Größe & Zeitlimit**: Zeitintervalle z. B. 5 Min – Zeitlimit nur in diesen Schritten (5, 10, 15 … Min). Bucket-Größen: 5, 10 oder 20 Minuten.
 - **Startpunkte merken**: Mehrere Isochronen speichern, einzeln ein-/ausblenden, bearbeiten, verschieben.
 - **Farbe pro Startpunkt**: Jeder gespeicherte Startpunkt kann eine eigene Hauptfarbe haben (z. B. Blau, Rot, Grün); Darstellung innen kräftig, nach außen abnehmend.
-- **Überlappungsflächen**: Optional Anzeige der Flächen, die von allen sichtbaren Startpunkten innerhalb derselben Zeit erreichbar sind.
+- **Überlappung & Systemoptimal**: Flächen, die alle sichtbaren Startpunkte in derselben Zeit erreichen, bzw. Färbung nach der Summe der Reisezeiten (z. B. für einen Treffpunkt). Zeitbudget in Minuten, auch für Starts mit verschiedener Bucket-Größe.
+- **Hex-Raster**: Zellgröße 100 m bis 1 km; „Vereinfachen“ zeichnet auch GraphHopper-Isochronen als Hexe (ÖPNV immer). Umschalten wirkt sofort, ohne neue Abfrage.
 - **POI-Suche (Overpass)**: Rechtsklick auf die Karte → Cafés, Restaurants oder Bars/Kneipen im Umkreis suchen und als Marker anzeigen.
 - **Hover & Klick-Lock**: Startpunkte auf der Karte und in der Liste beim Hover hervorheben; Klick „lockt“ einen Punkt (bleibt hervorgehoben bis Klick woanders).
 - **Button „Isochronen berechnen“**: Neuberechnung mit aktuellem Startpunkt und Einstellungen; während der Berechnung Anzeige „Berechne…“ (Button deaktiviert).
@@ -89,7 +91,7 @@ miso/
     │   └── config.js       # CONFIG (inkl. POPULATION_PMTILES_URL)
     │
     ├── shared/
-    │   ├── core/           # state, events, utils
+    │   ├── core/           # state, events, utils, geo (Flächen, Distanzen)
     │   └── domain/         # api (GraphHopper, Transitous)
     │
     ├── services/
@@ -97,8 +99,9 @@ miso/
     │
     ├── features/
     │   ├── isochrones/     # isochrone-service, isochrone-params, isochrone-renderer,
-    │   │                   # overlap-compute (Rechnen), overlap-renderer (Zeichnen),
-    │   │                   # overlap-controller, time-labels
+    │   │                   # time-field (Zeitfeld: H3-Zellen → Sekunden), compute-tasks,
+    │   │                   # compute-client (Worker oder Hauptthread), overlap-controller,
+    │   │                   # overlap-renderer, time-labels
     │   └── pois/           # overpass-service, poi-renderer
     │
     ├── visualization/
@@ -115,17 +118,16 @@ miso/
     │   └── geocoder.js      # Adresssuche
     │
     └── workers/
-        └── overlap-worker.js # Überlappung/Systemoptimal im Web Worker (Modul-Worker)
+        └── compute-worker.js # alle Berechnungen im Web Worker (Modul-Worker)
 ```
 
 ## Technologie-Stack
 
 - **MapLibre GL JS**: Karte, Marker, Polygone, Popups
-- **H3 (h3-js)**: Hex-Raster / Hex-Snapping für Isochrone-Geometrie
+- **H3 (h3-js)**: Zeitfeld pro Isochrone, Überlappung, Systemoptimal, ÖPNV-Fußwege, Hex-Darstellung
 - **GraphHopper API**: Isochrone-Endpunkt (Fuß/Fahrrad/Auto)
-- **Transitous API**: one-to-all Endpunkt für ÖPNV (Approximation via Buffer/Union im Browser)
+- **Transitous API**: one-to-all Endpunkt für ÖPNV (erreichte Haltestellen + 15 Min. Fußweg, im Worker zum Zeitfeld)
 - **Overpass API**: POI-Abfragen (Cafés, Restaurants, Bars/Kneipen)
-- **Turf.js**: Überlappungsflächen (Schnittmengen), ÖPNV-Fußwegpuffer
 - **Vanilla JavaScript** (ES-Module), gebündelt mit **Vite**; kein Framework
 - **Vitest** + **ESLint**: Tests und Lint, in GitHub Actions
 - **Event-Bus**: Lose Kopplung (z. B. `ISOCHRONE_CALCULATED`, `ISOCHRONE_CALCULATING`)
@@ -145,6 +147,9 @@ export const CONFIG = {
   PROFILE: "bike",                  // "foot" | "bike" | "car" | "transit"
   REMEMBER_ISOCHRONE_STARTS: false, // Startpunkte merken
   OPTIMIZATION_MODE: "none",       // "none" | "overlap" | "system_optimal"
+  ISOCHRONE_HEX_SNAP: true,         // GraphHopper als Hex-Raster zeichnen (ÖPNV immer)
+  ISOCHRONE_HEX_CELL_SIZE_M: 250,   // Zellgröße: 100 / 250 / 500 / 1000 m
+  ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET: 12000, // darüber automatisch gröberes Raster
   OVERPASS_SERVERS: [ "https://overpass-api.de/api/", ... ], // Fallback-Liste
   MAP_CENTER: [52.6858, 14.10078],
   MAP_ZOOM: 13,
