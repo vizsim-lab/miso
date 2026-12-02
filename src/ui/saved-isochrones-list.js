@@ -3,6 +3,7 @@
 import { App } from '../app.js';
 import { CONFIG, isTransitProfileEnabled } from '../core/config.js';
 import { IsochroneParams } from '../features/isochrones/isochrone-params.js';
+import { formatPopulation } from '../features/population/population-format.js';
 import { State } from '../shared/core/state.js';
 import { Utils } from '../shared/core/utils.js';
 import { Geocoder } from '../utils/geocoder.js';
@@ -331,7 +332,9 @@ export const SavedIsochronesList = {
 
       const label = document.createElement('span');
       label.style.fontSize = '12px';
-      label.textContent = `S${index + 1} | ${profile} | ${timeMin} min | ${buckets} Buckets`;
+      const population = App.populationTotal(item);
+      label.textContent = `S${index + 1} | ${profile} | ${timeMin} min | ${buckets} Buckets`
+        + (population != null ? ` | ${formatPopulation(population)} EW` : '');
 
       labelWrap.appendChild(colorSwatch);
       labelWrap.appendChild(label);

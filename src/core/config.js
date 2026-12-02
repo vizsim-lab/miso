@@ -37,6 +37,7 @@ export const CONFIG = {
   POPULATION_PROPERTY: "Einwohner", // Attributname für Einwohnerzahl im PMTiles-Layer
   POPULATION_LAYER_NAME: "rasters-polys", // Layer-Name im PMTiles (leer = erster Layer mit Features)
   POPULATION_LAYER_VISIBLE: false, // Overlay beim Start an (wenn true); sonst nur Overlay-Kachel „Einwohner“
+  POPULATION_COUNT: false, // Einwohner in Reichweite zählen (Schalter im Panel; lädt Kacheln aus POPULATION_PMTILES_URL)
 
   // Overlay ÖPNV (Raster). pt.facilmap.org sendet keine CORS-Header.
   // OVERLAY_OPNV_TILE_URL: Leer = Tiles über CORS-Proxy (rate-limitiert). Sonst direkte/Proxy-URL mit {z}/{x}/{y}.

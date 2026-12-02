@@ -467,6 +467,23 @@ export const MapView = {
     this._map.easeTo({ center: [lng, lat], zoom: zoom ?? this._map.getZoom() });
   },
 
+  /** Auf alle Features einer Quelle zoomen. false, wenn die Quelle leer ist. */
+  fitToData(key, { padding = 40, maxZoom = 14 } = {}) {
+    let minLng = Infinity, minLat = Infinity, maxLng = -Infinity, maxLat = -Infinity;
+    const visit = (c) => {
+      if (typeof c[0] === 'number') {
+        minLng = Math.min(minLng, c[0]); maxLng = Math.max(maxLng, c[0]);
+        minLat = Math.min(minLat, c[1]); maxLat = Math.max(maxLat, c[1]);
+      } else {
+        c.forEach(visit);
+      }
+    };
+    for (const f of this.getFeatures(key)) if (f.geometry?.coordinates) visit(f.geometry.coordinates);
+    if (!this._map || !Number.isFinite(minLng)) return false;
+    this._map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding, maxZoom });
+    return true;
+  },
+
   /** Auf Punkte ({lat,lng}) zoomen. */
   fitToPoints(points, { padding = 50, maxZoom = 16 } = {}) {
     if (!this._map || !points?.length) return;
