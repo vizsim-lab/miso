@@ -226,7 +226,8 @@ const IsochroneService = {
   /**
    * Berechnet eine Isochrone für einen Punkt (Klick in die Karte).
    * @param {[number, number]} point - [lat, lng]
-   * @param {Object} options - { time_limit, buckets, profile, silent } - silent: true = kein Event, nur Rückgabe
+   * @param {Object} options - { time_limit, buckets, profile, silent, signal } - silent: true = kein Event, nur Rückgabe;
+   *   signal: AbortSignal, um eine überholte Anfrage abzubrechen
    * @returns {Promise<Object|null>} - { center, polygons, time_limit, buckets } oder null
    */
   async fetchIsochrone(point, options = {}) {
@@ -245,7 +246,8 @@ const IsochroneService = {
       const data = await API.fetchIsochrone(point, {
         time_limit: timeLimit,
         buckets: buckets,
-        profile: profile
+        profile: profile,
+        signal: options.signal
       });
 
       let polygons = data.polygons;
@@ -278,6 +280,8 @@ const IsochroneService = {
       }
       return result;
     } catch (err) {
+      // Von einer neueren Anfrage abgelöst: kein Fehler für den Nutzer.
+      if (err?.name === 'AbortError') return null;
       Utils.logError('IsochroneService.fetchIsochrone', err);
       Utils.showError(`Isochrone-Fehler: ${err.message}`, true);
       return null;

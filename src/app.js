@@ -157,12 +157,50 @@ const App = {
         SavedIsochronesList.update();
       }
     } else {
-      await IsochroneService.fetchIsochrone(center, {
+      await this._fetchSingleIsochrone(center, {
         time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
         buckets: CONFIG.ISOCHRONE_BUCKETS,
         profile: CONFIG.PROFILE
       });
     }
+  },
+
+  /**
+   * Isochrone im Einzelmodus abfragen. Eine noch laufende ältere Anfrage wird abgebrochen,
+   * und nur die Antwort der jüngsten Anfrage wird gezeichnet (sonst gewinnt bei schnellen
+   * Klicks die langsamere, veraltete Antwort).
+   */
+  async _fetchSingleIsochrone(center, params) {
+    if (this._singleIsochroneAbort) this._singleIsochroneAbort.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this._singleIsochroneAbort = controller;
+    const requestId = (this._singleIsochroneRequestId || 0) + 1;
+    this._singleIsochroneRequestId = requestId;
+    const result = await IsochroneService.fetchIsochrone(center, {
+      ...params,
+      silent: true,
+      signal: controller ? controller.signal : undefined
+    });
+    if (requestId !== this._singleIsochroneRequestId) return null;
+    this._singleIsochroneAbort = null;
+    if (result) EventBus.emit(Events.ISOCHRONE_CALCULATED, result);
+    return result;
+  },
+
+  /**
+   * Startet eine Anfrage für einen gespeicherten Startpunkt und bricht eine ältere Anfrage
+   * für denselben Startpunkt ab. isCurrent() ist nach dem await nur für die jüngste Anfrage true.
+   */
+  _beginSavedIsochroneRequest(isochroneId) {
+    this._savedIsochroneRequests = this._savedIsochroneRequests || new Map();
+    const prev = this._savedIsochroneRequests.get(isochroneId);
+    if (prev && prev.controller) prev.controller.abort();
+    const entry = { controller: typeof AbortController !== 'undefined' ? new AbortController() : null };
+    this._savedIsochroneRequests.set(isochroneId, entry);
+    return {
+      signal: entry.controller ? entry.controller.signal : undefined,
+      isCurrent: () => this._savedIsochroneRequests.get(isochroneId) === entry
+    };
   },
 
   /**
@@ -175,7 +213,9 @@ const App = {
     });
     
     EventBus.on(Events.ISOCHRONE_CALCULATING, (data) => {
-      this._isochroneCalculating = !!data.active;
+      // Mehrere Anfragen können gleichzeitig laufen: erst „fertig“, wenn keine mehr offen ist.
+      this._isochroneInflight = Math.max(0, (this._isochroneInflight || 0) + (data.active ? 1 : -1));
+      this._isochroneCalculating = this._isochroneInflight > 0;
       this._updateCalculateIsochroneButton();
       
       // Transit-Panel aktualisieren (Abfahrtszeit wird bei jeder Berechnung neu gesetzt)
@@ -217,7 +257,7 @@ const App = {
       if (center) {
         const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
         Utils.showInfo('Isochrone wird neu berechnet…', false);
-        await IsochroneService.fetchIsochrone(center, {
+        await this._fetchSingleIsochrone(center, {
           time_limit: timeLimitSec,
           buckets,
           profile: CONFIG.PROFILE
@@ -802,7 +842,7 @@ const App = {
     State.setCurrentTargetMarker(marker);
     this._updateNoTargetHint();
     Utils.showInfo('Isochrone wird berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
       buckets: CONFIG.ISOCHRONE_BUCKETS,
       profile: CONFIG.PROFILE
@@ -844,19 +884,23 @@ const App = {
     }
 
     Utils.showInfo('Isochrone wird neu berechnet…', false);
+    const request = this._beginSavedIsochroneRequest(item.id);
     const result = await IsochroneService.fetchIsochrone(center, {
       time_limit: config.time_limit,
       buckets: config.buckets,
       profile: config.profile,
-      silent: true
+      silent: true,
+      signal: request.signal
     });
     Utils.showInfo('', false);
-    if (!result) return;
-    const savedNow = State.getSavedIsochrones();
-    if (!savedNow || i >= savedNow.length) return;
-    savedNow[i] = { ...savedNow[i], id: savedNow[i].id, visible: savedNow[i].visible, center: center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile, color };
+    if (!result || !request.isCurrent()) return;
+    // Index nach dem await neu bestimmen: die Liste kann sich inzwischen geändert haben.
+    const savedNow = State.getSavedIsochrones() || [];
+    const idx = savedNow.findIndex(it => it.id === item.id);
+    if (idx < 0) return;
+    savedNow[idx] = { ...savedNow[idx], center: center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile, color };
     State.setSavedIsochrones([...savedNow]);
-    this._replaceSavedIsochroneRenderAtIndex(i);
+    this._replaceSavedIsochroneRenderAtIndex(idx);
     SavedIsochronesList.update();
   },
 
@@ -866,22 +910,28 @@ const App = {
   async _onSavedIsochroneStartPointDragged(index, newLatLng) {
     const saved = State.getSavedIsochrones();
     if (index < 0 || index >= saved.length) return;
+    const item = saved[index];
     const center = [newLatLng.lat, newLatLng.lng];
     const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
     Utils.showInfo('Isochrone wird neu berechnet…', false);
+    const request = this._beginSavedIsochroneRequest(item.id);
     const result = await IsochroneService.fetchIsochrone(center, {
       time_limit: timeLimitSec,
       buckets,
       profile: CONFIG.PROFILE,
-      silent: true
+      silent: true,
+      signal: request.signal
     });
     Utils.showInfo('', false);
-    if (result) {
-      saved[index] = { ...saved[index], center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile };
-      State.setSavedIsochrones([...saved]);
-      this._replaceSavedIsochroneRenderAtIndex(index);
-      SavedIsochronesList.update();
-    }
+    if (!result || !request.isCurrent()) return;
+    // Index nach dem await neu bestimmen: die Liste kann sich inzwischen geändert haben.
+    const savedNow = State.getSavedIsochrones() || [];
+    const idx = savedNow.findIndex(it => it.id === item.id);
+    if (idx < 0) return;
+    savedNow[idx] = { ...savedNow[idx], center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile };
+    State.setSavedIsochrones([...savedNow]);
+    this._replaceSavedIsochroneRenderAtIndex(idx);
+    SavedIsochronesList.update();
   },
 
   /**
@@ -892,7 +942,7 @@ const App = {
     State.setLastTarget(center);
     const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
     Utils.showInfo('Isochrone wird neu berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: timeLimitSec,
       buckets,
       profile: CONFIG.PROFILE
@@ -937,7 +987,7 @@ const App = {
     
     this._updateNoTargetHint();
     Utils.showInfo('Isochrone wird berechnet…', false);
-    await IsochroneService.fetchIsochrone(center, {
+    await this._fetchSingleIsochrone(center, {
       time_limit: CONFIG.ISOCHRONE_TIME_LIMIT,
       buckets: CONFIG.ISOCHRONE_BUCKETS,
       profile: CONFIG.PROFILE

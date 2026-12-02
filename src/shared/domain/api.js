@@ -23,7 +23,7 @@ const API = {
    * - Standard: GraphHopper-Server (GET /isochrone)
    * - ÖPNV-Profil: Transitous one-to-all (approximiert zu Polygonen)
    * @param {[number, number]} point - [lat, lng]
-   * @param {Object} options - { time_limit (Sekunden), buckets, profile, reverse_flow }
+   * @param {Object} options - { time_limit (Sekunden), buckets, profile, reverse_flow, signal (AbortSignal) }
    * @returns {Promise<Object>} - Response mit polygons (GeoJSON FeatureCollection)
    */
   async fetchIsochrone(point, options = {}) {
@@ -34,7 +34,7 @@ const API = {
       if (!this._isTransitEnabled()) {
         throw new Error('ÖPNV-Profil ist deaktiviert (TRANSIT_PROFILE_ENABLED / GitHub-Pages-Auto-Disable).');
       }
-      return this._fetchTransitousIsochrone(point, { timeLimit, buckets });
+      return this._fetchTransitousIsochrone(point, { timeLimit, buckets, signal: options.signal });
     }
 
     const reverseFlow = options.reverse_flow !== undefined ? options.reverse_flow : false;
@@ -49,7 +49,7 @@ const API = {
     });
 
     const url = `${CONFIG.GH_ISOCHRONE_URL}?${params}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: options.signal });
 
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
@@ -301,7 +301,7 @@ const API = {
       || s.includes('keine isochrone');
   },
 
-  async _fetchTransitousIsochrone(point, { timeLimit, buckets }) {
+  async _fetchTransitousIsochrone(point, { timeLimit, buckets, signal }) {
     const maxTravelTimeMin = Math.max(1, Math.round((timeLimit || 600) / 60));
     const params = this._buildTransitousParams(point, maxTravelTimeMin);
 
@@ -316,7 +316,8 @@ const API = {
       try {
         const res = await fetch(url, {
           method: 'GET',
-          headers: { Accept: 'application/json' }
+          headers: { Accept: 'application/json' },
+          signal
         });
         if (!res.ok) {
           const txt = await res.text().catch(() => '');
@@ -341,6 +342,8 @@ const API = {
         lastErr = null;
         break;
       } catch (err) {
+        // Abgebrochen (neuere Anfrage): keine weiteren Endpunkte probieren.
+        if (err?.name === 'AbortError') throw err;
         lastErr = err;
         const msg = String(err?.message || '').toLowerCase();
         if (msg.includes('cors') || msg.includes('networkerror') || msg.includes('failed to fetch')) {
