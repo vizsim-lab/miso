@@ -1,7 +1,7 @@
 # Umbauplan miso
 
 Ersetzt `doc/refactoring-empfehlungen.md`, `doc/umsetzungsphasen.md` und `docs/OPEN_TODOS.md`.
-Stand: Dezember 2026. Phase 0–4 sind umgesetzt (siehe unten).
+Stand: Dezember 2026. Phase 0–5 sind umgesetzt (siehe unten).
 
 ## Leitidee
 
@@ -141,9 +141,31 @@ Synthetische Daten, Node, echter Code aus dem Repo:
 - Nicht umgesetzt: Einzelmodus als Liste mit genau einem Eintrag im State (`lastIsochroneResult` bleibt);
   gezeichnet wird trotzdem über denselben Weg.
 
+## Phase 5 – Teilen und Einwohner ✅
+
+- **Zustand als Link und im Browser** (`permalink.js`): Startpunkte (Ort, Profil, Zeitlimit, Buckets,
+  Farbe, sichtbar), Modus, Panel-Werte, Hex-Raster, Optimierung samt globalem Budget und der
+  Einwohner-Schalter stehen lesbar im Hash, z. B.
+  `#v=1&m=1&p=bike&t=30&b=5&hex=1&cell=250&o=overlap&ob=20&s=52.52,13.38,bike,30,6,ef4444;…`.
+  Geschrieben per `replaceState` (keine Verlaufseinträge) und nach `localStorage`; der Ausgangszustand
+  erzeugt keinen Hash. Beim Laden hat der Link Vorrang vor dem Browser; die Isochronen werden neu
+  abgefragt (3 parallel), danach zoomt die Karte darauf. Ein anderer Link im selben Tab lädt die Seite neu.
+  Button „Link kopieren“. Nicht im Link: ÖPNV-Abfahrtszeit, Auswahl/Einzelbudgets der Optimierung.
+- **Einwohner in Reichweite**: Schalter im Panel (nur mit `POPULATION_PMTILES_URL`). Der Worker lädt die
+  Kacheln der Einwohner-Karte für die Box der Isochrone (feinste Zoomstufe des Archivs, gröber ab
+  64 Kacheln), liest sie mit einem kleinen MVT-Leser (`mvt.js`, keine neue Abhängigkeit) und ordnet jede
+  Rasterzelle über ihren Mittelpunkt einer H3-Zelle zu; Features aus dem Randpuffer der Nachbarkachel
+  zählen nicht doppelt. Summen je Bucket (kumuliert) aus dem Zeitfeld; Überlappung, Systemoptimal und
+  Einzugsgebiete bekommen die Einwohner ihrer Zellen. Anzeige gerundet (unter 1.000 auf 10, sonst auf
+  100) in Tooltip und Liste, ungerundet im Export. Kacheln und Zellsummen bleiben im Worker gespeichert.
+- Geprüft mit einem Test-Archiv (z10–11, Zellen über Kachelgrenzen hinweg): Gesamtsumme exakt, Summen je
+  Zeitschwelle innerhalb 1 % der direkten Rechnung aus der Zellliste; im Chrome im Worker, Link → Reload →
+  anderer Link, „Link kopieren“. Gegen das echte Zensus-Archiv nicht geprüft (von hier nicht erreichbar).
+- Worker 192 → 216 KB (PMTiles-Leser + MVT), App-Bundle 83 → 91 KB.
+
 ## Später / optional
 
-- Einwohner in Reichweite pro Bucket (mit dem Zeitfeld fast gratis).
-- Startpunkte in URL/localStorage (teilbar, überleben Reload).
-- GraphHopper `/spt` (Reisezeit pro Knoten) statt `/isochrone` testen – Antwortgröße vorher messen.
+- GraphHopper `/spt` (Reisezeit pro Knoten) statt `/isochrone` testen – Antwortgröße vorher messen
+  (Server von der Entwicklungsumgebung aus nicht erreichbar).
 - MapLibre 5 → 6 separat prüfen.
+- Einwohner: Zahlen am echten Archiv gegen amtliche Werte stichprobenartig prüfen.
