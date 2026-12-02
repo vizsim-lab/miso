@@ -195,7 +195,8 @@ const App = {
         this._appendSavedIsochroneRender(saved[saved.length - 1], saved.length - 1);
         SavedIsochronesList.update();
       } else {
-        MapRenderer.clearIsochrones();
+        // Nur die alten Flächen entfernen – der Startpunkt-Marker bleibt sichtbar und verschiebbar.
+        MapRenderer.clearIsochronePolygons();
         const layers = IsochroneRenderer.drawIsochrones(data);
         State.setIsochronePolygonLayers(layers);
         State.setLastIsochroneResult(data);

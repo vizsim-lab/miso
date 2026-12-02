@@ -923,11 +923,16 @@ const MapRenderer = {
     });
     toRemove.forEach(layer => this._layerGroup.removeLayer(layer));
   },
-  clearIsochrones() {
+  /** Entfernt nur die gezeichneten Isochronen-Flächen (Marker bleiben stehen). */
+  clearIsochronePolygons() {
     if (!this._layerGroup) return;
     const layers = State.getIsochronePolygonLayers();
     (layers || []).forEach(layer => { if (layer) this._layerGroup.removeLayer(layer); });
     State.setIsochronePolygonLayers([]);
+  },
+  clearIsochrones() {
+    if (!this._layerGroup) return;
+    this.clearIsochronePolygons();
     const savedMarkers = State.getSavedIsochroneMarkers();
     (savedMarkers || []).forEach(m => { if (m) this._layerGroup.removeLayer(m); });
     State.setSavedIsochroneMarkers([]);
