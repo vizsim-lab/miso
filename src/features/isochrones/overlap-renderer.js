@@ -1,4 +1,4 @@
-// ==== Overlap-Renderer: Überlappung + Systemoptimale Einzugsgebiete ====
+// ==== Overlap-Renderer: Überlappung + Systemoptimal (Summe der Reisezeiten) ====
 // Benötigt Turf.js (intersect, union, difference)
 const OVERLAP_COLOR = '#1a1a2e';
 const OVERLAP_FILL_OPACITY = 0.35;
@@ -353,10 +353,11 @@ const OverlapRenderer = {
   },
 
   /**
-   * Systemoptimale Einzugsgebiete: Pro (Start, Bucket) die Fläche, die dieser Start
-   * am schnellsten erreicht (ohne Flächen, die ein anderer Start schneller erreicht).
+   * Systemoptimal: Teilt die von allen Starts erreichbare Fläche nach der Kombination der
+   * Zeit-Buckets (ein Bucket pro Start) auf und bewertet jede Teilfläche mit der Summe der
+   * Reisezeiten (Bucket-Mitten). Niedrige Summe = guter gemeinsamer Ort (z. B. Treffpunkt).
    * @param {Array} savedIsochrones - [{ polygons, time_limit, buckets, color }, ...]
-   * @returns {Array} - [{ startIndex, bucket, timeLabel, feature, color }, ...] (feature kann Polygon/MultiPolygon sein)
+   * @returns {Array} - [{ feature, bucketIndices, timeLabels, sumSec, avgSec, computePath }, ...]
    */
   computeSystemOptimalCatchments(savedIsochrones, options = {}) {
     // Fast path: Hex/H3 vorhanden -> Set-basierte Partitionierung
@@ -481,7 +482,7 @@ const OverlapRenderer = {
   },
 
   /**
-   * Zeichnet systemoptimale Einzugsgebiete (pro Start/Bucket mit Startfarbe).
+   * Zeichnet die Systemoptimal-Teilflächen (grün = geringe, rot = hohe Summe der Reisezeiten).
    * @param {Array} catchmentResults - Ergebnis von computeSystemOptimalCatchments
    * @param {Array} savedIsochrones - für Start-Labels
    * @returns {Object[]}

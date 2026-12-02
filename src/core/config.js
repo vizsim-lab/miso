@@ -32,7 +32,7 @@ const CONFIG = {
   MAP_CENTER: [52.6858, 14.10078], // [lat, lon]
   MAP_ZOOM: 13,
   REMEMBER_ISOCHRONE_STARTS: false, // Startpunkte (Isochronen) merken
-  // Optimierung: 'none' | 'overlap' (von allen in gleicher Zeit) | 'system_optimal' (Einzugsgebiete)
+  // Optimierung: 'none' | 'overlap' (von allen in gleicher Zeit) | 'system_optimal' (geringste Summe der Reisezeiten)
   OPTIMIZATION_MODE: 'none',
   // Einwohner (PMTiles): Overlay „Einwohner“
   POPULATION_PMTILES_URL: "https://tiles.vizsim.de/file/unfallkarte-data/Zensus2022_100m_poly_GER_wPLZ_wRS_ew_10.pmtiles", // leer = deaktiviert

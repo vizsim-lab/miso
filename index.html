@@ -187,11 +187,11 @@
           <select id="config-optimization-mode" class="config-select" aria-describedby="optimization-hint">
             <option value="none">Keine</option>
             <option value="overlap">Von allen in gleicher Zeit erreichbar</option>
-            <option value="system_optimal">Systemoptimal (Einzugsgebiete)</option>
+            <option value="system_optimal">Systemoptimal (geringste Gesamt-Reisezeit)</option>
           </select>
           <p id="optimization-hint" class="config-hint" style="font-size: 11px; color: #666; margin-top: 4px;">
             <strong>Überlappung:</strong> Flächen, die von allen Startpunkten in derselben Zeit erreichbar sind.
-            <strong>Systemoptimal:</strong> Jeder Ort wird dem nächsten Start zugeordnet – geringste Gesamt-Reisezeit.
+            <strong>Systemoptimal:</strong> Färbt die von allen erreichbare Fläche nach der Summe der Reisezeiten aller Starts – grün = geringste Gesamt-Reisezeit (z. B. für einen Treffpunkt).
           </p>
 
           <div id="optimization-advanced-controls" style="display:none; margin-top: 10px;">
