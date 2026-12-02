@@ -345,40 +345,6 @@
     </div>
   </div>
 
-  <!-- Kontextmenü für Zielpunkte -->
-  <div id="target-context-menu" class="context-menu" style="display: none;">
-    <div class="context-menu-item" id="target-context-menu-delete">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="3 6 5 6 21 6"></polyline>
-        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-        <line x1="10" y1="11" x2="10" y2="17"></line>
-        <line x1="14" y1="11" x2="14" y2="17"></line>
-      </svg>
-      <span>Löschen</span>
-    </div>
-  </div>
-
-  <!-- Warnung bei vielen Routen -->
-  <div id="route-warning-modal" class="modal-overlay" style="display: none;">
-    <div class="modal-content">
-      <div class="modal-header">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="modal-icon">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-          <line x1="12" y1="9" x2="12" y2="13"></line>
-          <line x1="12" y1="17" x2="12.01" y2="17"></line>
-        </svg>
-        <h3 class="modal-title">Viele Routen erkannt</h3>
-      </div>
-      <div class="modal-body">
-        <p>Es werden aktuell <strong id="route-warning-count">0</strong> Routen dargestellt.</p>
-        <p>Bei einer großen Anzahl von Routen kann die Darstellung langsamer werden, denn die Visualisierung wird von Deinem Browser gerechnet.</p>
-      </div>
-      <div class="modal-footer">
-        <button id="route-warning-continue" class="modal-btn modal-btn-primary">Ja, okee</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Startpunkt bearbeiten (Zeitlimit, Buckets, Profil) -->
   <div id="edit-isochrone-modal" class="modal-overlay" style="display: none;">
     <div class="modal-content">
@@ -474,7 +440,6 @@
   <script src="https://unpkg.com/maplibre-gl@5.18.0/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
   <script src="https://unpkg.com/h3-js@4.4.0/dist/h3-js.umd.js"></script>
-  <script src="https://unpkg.com/pbf@3.2.1/dist/pbf.js"></script>
   <script src="https://unpkg.com/pmtiles@4.4.0/dist/pmtiles.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/de.js"></script>
@@ -486,28 +451,18 @@
   <script src="src/shared/core/events.js"></script>
   
   <!-- Domain -->
-  <script src="src/shared/domain/geo.js"></script>
   <script src="src/shared/domain/api.js"></script>
-  <script src="src/shared/domain/distribution.js"></script>
   
   <!-- Services -->
-  <script src="src/services/aggregation-service.js"></script>
-  <script src="src/services/target-service.js"></script>
-  <script src="src/features/routing/route-service.js"></script>
   <script src="src/features/isochrones/isochrone-service.js"></script>
   <script src="src/features/isochrones/isochrone-params.js"></script>
-  <script src="src/features/population/population-service.js"></script>
   <script src="src/services/export-service.js"></script>
   <script src="src/features/pois/overpass-service.js"></script>
   
   <!-- Visualization -->
-  <script src="src/visualization/colormap-utils.js"></script>
-  <script src="src/visualization/histogram-renderer.js"></script>
-  <script src="src/visualization/marker-manager.js"></script>
   <script src="src/features/pois/poi-renderer.js"></script>
   <script src="src/visualization/visualization.js"></script>
   <script src="src/visualization/map-renderer.js"></script>
-  <script src="src/features/routing/route-renderer.js"></script>
   <script src="src/features/isochrones/isochrone-renderer.js"></script>
   <script src="src/features/isochrones/overlap-renderer.js"></script>
   
@@ -516,17 +471,11 @@
   <script src="src/utils/geocoder.js"></script>
   
   <!-- UI -->
-  <script src="src/ui/targets-list.js"></script>
   <script src="src/ui/saved-isochrones-list.js"></script>
-  <script src="src/ui/config-helpers.js"></script>
   <script src="src/ui/config-setup-handlers.js"></script>
-  <script src="src/ui/distribution-selector.js"></script>
-  <script src="src/ui/colormap-selector.js"></script>
   <script src="src/ui/map-layer-controls.js"></script>
-  <script src="src/features/routing/route-warning.js"></script>
   
-  <!-- Handlers -->
-  <script src="src/features/routing/route-handler.js"></script>
+  <!-- Controller -->
   <script src="src/features/isochrones/overlap-controller.js"></script>
   
   <!-- App -->

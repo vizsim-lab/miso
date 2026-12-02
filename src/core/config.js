@@ -8,7 +8,6 @@ const CONFIG = {
     "https://maps.mail.ru/osm/tools/overpass/api/",
     "https://overpass.openstreetmap.ru/api/"
   ],
-  GH_ROUTE_URL: "https://ghroute.vizsim.de/route", // GraphHopper Route API
   GH_ISOCHRONE_URL: "https://ghroute.vizsim.de/isochrone",
   TRANSITOUS_ONE_TO_ALL_URL: "https://api.transitous.org/api/v1/one-to-all",
   TRANSITOUS_WALK_SPEED_MPS: 1.4, // Restzeit -> Fußweg-Puffer (m/s)
@@ -30,27 +29,17 @@ const CONFIG = {
   ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET: 12000, // Schutz gegen extrem viele Hex-Zellen (100m braucht mehr)
   ISOCHRONE_HEX_AUTO_UPSCALE: true, // wenn zu viele Zellen: Zellgröße automatisch vergrößern
   PROFILE: "bike", // anpassen (z.B. "foot", "bike", "cargo_bike"...)
-  N: 10, // Anzahl der Routen
-  RADIUS_M: 2000, // Radius in Metern für Startpunkte
   MAP_CENTER: [52.6858, 14.10078], // [lat, lon]
   MAP_ZOOM: 13,
-  AGGREGATED: false, // Aggregierte Darstellung
-  AGGREGATION_METHOD: "simple", // "simple" oder "lazyOverlap"
-  HIDE_START_POINTS: false, // Startpunkte ausblenden
-  HIDE_TARGET_POINTS: false, // Zielpunkte ausblenden
-  COLORMAP: "viridis_r", // Colormap: "viridis_r", "plasma_r", "inferno_r", "magma_r"
-  REMEMBER_TARGETS: false, // Zielpunkte merken
   REMEMBER_ISOCHRONE_STARTS: false, // Startpunkte (Isochronen) merken
   // Optimierung: 'none' | 'overlap' (von allen in gleicher Zeit) | 'system_optimal' (Einzugsgebiete)
   OPTIMIZATION_MODE: 'none',
-  // Einwohner (PMTiles): Overlay „Einwohner“ + ggf. Startpunkte-Gewichtung
+  // Einwohner (PMTiles): Overlay „Einwohner“
   POPULATION_PMTILES_URL: "https://tiles.vizsim.de/file/unfallkarte-data/Zensus2022_100m_poly_GER_wPLZ_wRS_ew_10.pmtiles", // leer = deaktiviert
 
   POPULATION_PROPERTY: "Einwohner", // Attributname für Einwohnerzahl im PMTiles-Layer
   POPULATION_LAYER_NAME: "rasters-polys", // Layer-Name im PMTiles (leer = erster Layer mit Features)
-  POPULATION_ZOOM: 14, // Zoom für PopulationService (getPopulationFeaturesInRadius / getPopulationAtPoint)
   POPULATION_LAYER_VISIBLE: false, // Overlay beim Start an (wenn true); sonst nur Overlay-Kachel „Einwohner“
-  POPULATION_LAYER_MAX_NATIVE_ZOOM: 14, // Nur für PopulationService; Karten-Overlay nutzt immer Overzoom bis z22
 
   // Overlay ÖPNV (Raster). pt.facilmap.org sendet keine CORS-Header.
   // OVERLAY_OPNV_TILE_URL: Leer = Tiles über CORS-Proxy (rate-limitiert). Sonst direkte/Proxy-URL mit {z}/{x}/{y}.
@@ -58,14 +47,6 @@ const CONFIG = {
   // Optional: eigener CORS-Proxy (wird nur genutzt wenn OVERLAY_OPNV_TILE_URL leer ist). Format: "https://proxy.de/?url=" – es wird encodeURIComponent(Tile-URL) angehängt. Leer = corsproxy.io (stark rate-limitiert).
   OVERLAY_OPNV_CORS_PROXY: "https://miso-cors-proxy.sims-com.workers.dev/?url="
 };
-
-/**
- * Prüft ob der "Zielpunkte merken" Modus aktiv ist
- * @returns {boolean} - true wenn aktiv, false sonst
- */
-function isRememberMode() {
-  return CONFIG.REMEMBER_TARGETS === true;
-}
 
 /**
  * Prüft ob der "Startpunkte merken" Modus für Isochronen aktiv ist

@@ -388,10 +388,6 @@ const MapRenderer = {
 
   createDivIcon(options) { return new MLDivIcon(options); },
   createMarker(latlng, options) { return new MLMarker(latlng, options); },
-  createPolyline(latlngs, style) {
-    const coords = (latlngs || []).map(p => [p[1], p[0]]);
-    return new MLGeoLayer({ type: 'LineString', coordinates: coords }, style || {});
-  },
   createGeoJsonGeometryLayer(geometry, style) {
     if (!geometry || !geometry.type || !Array.isArray(geometry.coordinates)) return null;
     return new MLGeoLayer(geometry, style || {});
@@ -419,9 +415,6 @@ const MapRenderer = {
     return new MLGeoLayer(geometry, style || {});
   },
   isMarker(layer) { return layer instanceof MLMarker; },
-  isPolyline(layer) {
-    return layer instanceof MLGeoLayer && layer._geometry?.type === 'LineString';
-  },
 
   // ---------- Population (Einwohner-PMTiles-Overlay) ----------
   // PMTiles-Protocol: errorOnMissingTile=true sorgt dafür, dass MapLibre bei fehlenden Tiles
@@ -905,14 +898,10 @@ const MapRenderer = {
 
     document.addEventListener('click', (e) => {
       if (contextMenu && !contextMenu.contains(e.target)) contextMenu.style.display = 'none';
-      const targetContextMenu = Utils.getElement('#target-context-menu');
-      if (targetContextMenu && !targetContextMenu.contains(e.target)) targetContextMenu.style.display = 'none';
     });
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (contextMenu) contextMenu.style.display = 'none';
-      const targetContextMenu = Utils.getElement('#target-context-menu');
-      if (targetContextMenu) targetContextMenu.style.display = 'none';
     });
   },
 
@@ -931,15 +920,6 @@ const MapRenderer = {
       const isPoi = cafeLayers.has(layer) || restaurantLayers.has(layer) || barLayers.has(layer) || layer._isPoiLayer === true;
       const isRadius = radiusCircles.includes(layer);
       if (!isPoi && !isRadius) toRemove.push(layer);
-    });
-    toRemove.forEach(layer => this._layerGroup.removeLayer(layer));
-  },
-  clearRoutes() {
-    if (!this._layerGroup) return;
-    const toRemove = [];
-    this._layerGroup.eachLayer(layer => {
-      if (layer._isIsochroneLayer) toRemove.push(layer);
-      else if (this.isPolyline(layer) && !layer._isPoiLayer) toRemove.push(layer);
     });
     toRemove.forEach(layer => this._layerGroup.removeLayer(layer));
   },
@@ -964,9 +944,5 @@ const MapRenderer = {
     (layers || []).forEach(layer => { if (layer) this._layerGroup.removeLayer(layer); });
     State.setOverlapPolygonLayers([]);
   },
-  removePolylines(polylines) {
-    if (!this._layerGroup || !polylines) return;
-    polylines.forEach(polyline => { if (polyline) this._layerGroup.removeLayer(polyline); });
-  }
 };
 

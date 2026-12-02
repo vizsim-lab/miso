@@ -339,63 +339,6 @@ const OverlapController = {
     }
   },
 
-  enforceOverlapBudgets(app, statusEl) {
-    const visibleSaved = (State.getSavedIsochrones() || []).filter(it => it.visible !== false);
-    if (visibleSaved.length < 2 || typeof OverlapRenderer === 'undefined') return;
-    const s = app._getOptimizationSettings();
-
-    const includedIds = Array.isArray(s.includedIsochroneIds) ? new Set(s.includedIsochroneIds) : null;
-    const includedSaved = includedIds ? visibleSaved.filter(it => includedIds.has(it.id)) : visibleSaved;
-    if (includedSaved.length < 2) {
-      if (statusEl) statusEl.textContent = 'Zu wenige ausgewählte Startpunkte.';
-      return;
-    }
-
-    const first = includedSaved[0] || {};
-    const buckets = first.buckets != null ? first.buckets : 5;
-    const maxBucket = Math.max(0, buckets - 1);
-    const global = (s.globalMaxBucket == null) ? maxBucket : Math.max(0, Math.min(maxBucket, s.globalMaxBucket));
-
-    let budgets = includedSaved.map(it => {
-      const per = s.maxBucketByIsochroneId?.[it.id];
-      const v = s.linkBudgets ? global : (per == null ? global : per);
-      return Math.max(0, Math.min(maxBucket, v));
-    });
-
-    const maxIters = (maxBucket + 1) * includedSaved.length + 5;
-    let iter = 0;
-    let ok = false;
-    while (iter < maxIters) {
-      const res = OverlapRenderer.computeSystemOptimalCatchments(includedSaved, { maxBucketByIndex: budgets });
-      if (res && res.length > 0) { ok = true; break; }
-      if (s.linkBudgets) {
-        const next = budgets[0] + 1;
-        if (next > maxBucket) break;
-        budgets = budgets.map(() => next);
-      } else {
-        const min = Math.min(...budgets);
-        if (min >= maxBucket) break;
-        budgets = budgets.map(v => (v === min ? v + 1 : v));
-      }
-      iter++;
-    }
-
-    if (!ok) {
-      if (statusEl) statusEl.textContent = 'Kein Overlap gefunden (auch bei maximalem Budget).';
-      return;
-    }
-
-    if (s.linkBudgets) {
-      s.globalMaxBucket = budgets[0];
-      includedSaved.forEach(it => { s.maxBucketByIsochroneId[it.id] = budgets[0]; });
-    } else {
-      budgets.forEach((b, i) => { s.maxBucketByIsochroneId[includedSaved[i].id] = b; });
-    }
-    State.setOptimizationSettings(s);
-    if (statusEl) statusEl.textContent = `Overlap gefunden nach ${iter} Schritt(en).`;
-    app._renderOptimizationAdvancedControls();
-    app._recomputeSavedOverlapIfNeeded().catch(e => console.warn('Overlap recompute failed', e));
-  },
 
   setupOptimizationOverlap(app) {
     const group = Utils.getElement('#optimization-overlap-group');
@@ -414,7 +357,6 @@ const OverlapController = {
     const cbLink = Utils.getElement('#config-opt-link-budgets');
     const globalRange = Utils.getElement('#config-opt-global-budget');
     const globalLabel = Utils.getElement('#config-opt-global-budget-label');
-    const btnEnforce = Utils.getElement('#optimization-enforce-overlap');
     const btnAddBuckets = Utils.getElement('#optimization-add-buckets');
     const btnReset = Utils.getElement('#optimization-reset-budgets');
     const statusEl = Utils.getElement('#optimization-status');
@@ -455,11 +397,6 @@ const OverlapController = {
         });
         app._renderOptimizationAdvancedControls();
         app._scheduleOverlapRecompute(0);
-      });
-    }
-    if (btnEnforce) {
-      btnEnforce.addEventListener('click', () => {
-        app._enforceOverlapBudgets(statusEl);
       });
     }
     if (btnAddBuckets) {
