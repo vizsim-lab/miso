@@ -32,9 +32,11 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // Bibliotheken in eigene Chunks: ändert sich nur App-Code, bleiben sie im Browser-Cache.
+        // h3-js braucht die Seite nur, wenn der Worker ausfällt → eigener Chunk, nur bei Bedarf geladen.
         codeSplitting: {
           groups: [
             { name: 'maplibre', test: /node_modules[\\/]maplibre-gl/ },
+            { name: 'h3', test: /node_modules[\\/]h3-js/ },
             { name: 'vendor', test: /node_modules/ }
           ]
         }
