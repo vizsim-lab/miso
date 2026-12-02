@@ -912,13 +912,14 @@ const App = {
     if (index < 0 || index >= saved.length) return;
     const item = saved[index];
     const center = [newLatLng.lat, newLatLng.lng];
-    const { timeLimitSec, buckets } = this._getIsochroneParamsFromUI();
+    // Eigene Einstellungen des Startpunkts behalten (nicht die aktuellen Panel-Werte).
+    const fallback = (item.time_limit == null || item.buckets == null) ? this._getIsochroneParamsFromUI() : null;
     Utils.showInfo('Isochrone wird neu berechnet…', false);
     const request = this._beginSavedIsochroneRequest(item.id);
     const result = await IsochroneService.fetchIsochrone(center, {
-      time_limit: timeLimitSec,
-      buckets,
-      profile: CONFIG.PROFILE,
+      time_limit: item.time_limit ?? fallback.timeLimitSec,
+      buckets: item.buckets ?? fallback.buckets,
+      profile: item.profile || CONFIG.PROFILE,
       silent: true,
       signal: request.signal
     });
