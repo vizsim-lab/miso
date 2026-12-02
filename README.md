@@ -63,48 +63,42 @@ miso/
 ├── miso_logo.svg           # Logo
 │
 ├── docs/                   # Doku
-│   └── OPEN_TODOS.md       # Offene TODOs
+│   ├── PLAN.md             # Umbauplan (Performance, Vereinfachung)
+│   └── TRANSITOUS_PROXY_TODOS.md
 │
 └── src/
     ├── app.js              # App-Initialisierung, Event-Handler, Isochrone-Logik
     │
-   ├── core/
-   │   └── config.js       # CONFIG (inkl. POPULATION_PMTILES_URL)
+    ├── core/
+    │   └── config.js       # CONFIG (inkl. POPULATION_PMTILES_URL)
     │
     ├── shared/
     │   ├── core/           # state, events, utils
-    │   └── domain/         # api, geo, distribution
+    │   └── domain/         # api (GraphHopper, Transitous)
     │
-   ├── services/           # verbleibende Querschnittsservices
-    │   ├── aggregation-service.js
-    │   ├── export-service.js
-    │   └── target-service.js
+    ├── services/
+    │   └── export-service.js
     │
-   ├── features/
-   │   ├── routing/        # route-service, route-renderer, route-handler, route-warning
-   │   ├── isochrones/     # isochrone-service, isochrone-renderer, overlap-renderer, overlap-controller,
-   │   │                   # saved-isochrone-controller, isochrone-params
-   │   ├── population/     # population-service (PMTiles)
-   │   └── pois/           # overpass-service, poi-renderer
+    ├── features/
+    │   ├── isochrones/     # isochrone-service, isochrone-params, isochrone-renderer,
+    │   │                   # overlap-renderer, overlap-controller
+    │   └── pois/           # overpass-service, poi-renderer
     │
-   ├── visualization/
-   │   ├── visualization.js      # Orchestrierung (Startpunkte, Marker, …)
-   │   ├── map-renderer.js       # Karte, Kontextmenü, clearLayers
-   │   ├── marker-manager.js
-   │   ├── colormap-utils.js
-   │   └── histogram-renderer.js
+    ├── visualization/
+    │   ├── visualization.js      # Startpunkt-Marker, POI-Delegation
+    │   └── map-renderer.js       # Karte, Overlays, Kontextmenü, Layer-Verwaltung
     │
-   ├── ui/                 # UI-Komponenten (ohne Routing-Warnung)
-   │   ├── saved-isochrones-list.js  # Liste „Gespeicherte Startpunkte“, Edit-Modal, Farbwahl
-   │   ├── targets-list.js
-   │   ├── config-helpers.js
-   │   ├── config-setup-handlers.js
-   │   ├── distribution-selector.js
-   │   └── colormap-selector.js
+    ├── ui/
+    │   ├── saved-isochrones-list.js  # Liste „Gespeicherte Startpunkte“, Edit-Modal, Farbwahl
+    │   ├── config-setup-handlers.js  # Profil-Buttons, ÖPNV-Panel
+    │   └── map-layer-controls.js     # Basiskarte, Overlays
     │
-   └── utils/
-      ├── async-helpers.js # Async-Utilities
-      └── geocoder.js      # Adresssuche
+    ├── utils/
+    │   ├── async-helpers.js # Async-Utilities
+    │   └── geocoder.js      # Adresssuche
+    │
+    └── workers/
+        └── overlap-worker.js # Überlappung/Systemoptimal im Web Worker
 ```
 
 ## Technologie-Stack
