@@ -1,5 +1,5 @@
 // ==== Async Helper ====
-const AsyncHelpers = {
+export const AsyncHelpers = {
   /**
    * Fuehrt async Aufgaben mit Concurrency-Limit aus.
    * @template T,U

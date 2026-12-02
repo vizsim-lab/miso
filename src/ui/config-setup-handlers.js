@@ -1,5 +1,12 @@
 // ==== Config Setup Handlers (aus App ausgelagert) ====
-const ConfigSetupHandlers = {
+
+import flatpickr from 'flatpickr';
+import { German } from 'flatpickr/dist/esm/l10n/de.js';
+import { CONFIG } from '../core/config.js';
+import { EventBus, Events } from '../shared/core/events.js';
+import { Utils } from '../shared/core/utils.js';
+
+export const ConfigSetupHandlers = {
   /**
    * Aktualisiert das Transit-Info-Panel (Sichtbarkeit + Abfahrtszeit)
    */
@@ -22,7 +29,7 @@ const ConfigSetupHandlers = {
           time_24hr: true,
           dateFormat: "d.m.Y, H:i",
           defaultDate: now,
-          locale: "de",
+          locale: German,
           allowInput: true,
           minuteIncrement: 5,
           clickOpens: true

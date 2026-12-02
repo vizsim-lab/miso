@@ -1,4 +1,14 @@
 // ==== Map-Renderer: native MapLibre ====
+
+import maplibregl from 'maplibre-gl';
+import * as pmtiles from 'pmtiles';
+import { CONFIG } from '../core/config.js';
+import { OverpassService } from '../features/pois/overpass-service.js';
+import { EventBus, Events } from '../shared/core/events.js';
+import { State } from '../shared/core/state.js';
+import { Utils } from '../shared/core/utils.js';
+import { Visualization } from './visualization.js';
+
 const POPULATION_ATTRIBUTION = '© Statistisches Bundesamt (Destatis)';
 
 function _toLngLat(latlng) {
@@ -33,11 +43,7 @@ class MLLayerGroup {
         layer._addToRenderer(this._renderer);
       } catch (err) {
         this._layers.delete(layer);
-        if (typeof Utils !== 'undefined' && typeof Utils.logError === 'function') {
-          Utils.logError('Layer konnte nicht zur Karte hinzugefügt werden.', err);
-        } else {
-          console.error('Layer konnte nicht zur Karte hinzugefügt werden.', err);
-        }
+        Utils.logError('Layer konnte nicht zur Karte hinzugefügt werden.', err);
       }
     }
     return layer;
@@ -376,7 +382,7 @@ function _circleGeometry(lat, lng, radiusMeters, steps = 64) {
   return { type: 'Polygon', coordinates: [coords] };
 }
 
-const MapRenderer = {
+export const MapRenderer = {
   _map: null,
   _layerGroup: null,
   _populationSourceId: 'population-source',
@@ -393,7 +399,7 @@ const MapRenderer = {
     return new MLGeoLayer(geometry, style || {});
   },
   createPolygon(latlngs, style) {
-    let geometry = null;
+    let geometry;
     if (_isLatLngPair(latlngs?.[0])) {
       // single ring: [ [lat,lng], ... ]
       geometry = { type: 'Polygon', coordinates: [(latlngs || []).map(p => [p[1], p[0]])] };
@@ -421,7 +427,7 @@ const MapRenderer = {
   // (z. B. Zoom 18 bei Archiv max=11) selbst Parent-Tiles anfordert (Overzoom). Die dabei
   // geworfenen „Tile not found“-Fehler werden unten gefiltert, damit die Konsole ruhig bleibt.
   _ensurePMTilesProtocol() {
-    if (this._pmtilesProtocolAdded || typeof pmtiles === 'undefined' || typeof maplibregl === 'undefined') return;
+    if (this._pmtilesProtocolAdded) return;
     try {
       let protocol;
       try {
@@ -484,8 +490,8 @@ const MapRenderer = {
    * bei corsproxy.io stark gedrosselt wegen Rate-Limit.
    */
   _ensureOpnvProtocol() {
-    if (this._opnvProtocolAdded || typeof maplibregl === 'undefined') return;
-    const proxyPrefix = (typeof CONFIG !== 'undefined' && CONFIG.OVERLAY_OPNV_CORS_PROXY && CONFIG.OVERLAY_OPNV_CORS_PROXY.trim()) || 'https://corsproxy.io/?';
+    if (this._opnvProtocolAdded) return;
+    const proxyPrefix = (CONFIG.OVERLAY_OPNV_CORS_PROXY || '').trim() || 'https://corsproxy.io/?';
     const isOwnProxy = proxyPrefix.indexOf('corsproxy.io') === -1;
     const MAX_CONCURRENT = isOwnProxy ? 8 : 1;
     const MIN_DELAY_MS = isOwnProxy ? 0 : 600;
@@ -634,7 +640,7 @@ const MapRenderer = {
     });
 
     // Overlay: ÖPNV (FacilMap). Ohne OVERLAY_OPNV_TILE_URL = Tiles über eingebauten CORS-Proxy (opnv://).
-    const opnvUrl = (typeof CONFIG !== 'undefined' && CONFIG.OVERLAY_OPNV_TILE_URL || '').trim();
+    const opnvUrl = (CONFIG.OVERLAY_OPNV_TILE_URL || '').trim();
     const opnvTiles = opnvUrl ? [opnvUrl] : ['opnv://tile/{z}/{x}/{y}.png'];
     if (!opnvUrl) this._ensureOpnvProtocol();
     addSource('overlay-opnv', {

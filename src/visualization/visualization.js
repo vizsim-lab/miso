@@ -1,5 +1,12 @@
 // ==== Visualisierung ====
-const Visualization = {
+
+import { CONFIG } from '../core/config.js';
+import { PoiRenderer } from '../features/pois/poi-renderer.js';
+import { State } from '../shared/core/state.js';
+import { SavedIsochronesList } from '../ui/saved-isochrones-list.js';
+import { MapRenderer } from './map-renderer.js';
+
+export const Visualization = {
   /**
    * Zeichnet einen Startpunkt für Isochronen als blauen, verschiebbaren Kreis.
    * @param {Object|[number,number]} latlng
@@ -39,7 +46,7 @@ const Visualization = {
     }
     marker.on('mouseover', () => {
       if (marker._icon) marker._icon.classList.add('isochrone-start-point-icon--highlight');
-      if (marker._savedIsochroneIndex != null && typeof SavedIsochronesList !== 'undefined' && SavedIsochronesList.highlightRow) {
+      if (marker._savedIsochroneIndex != null) {
         SavedIsochronesList.highlightRow(marker._savedIsochroneIndex, true);
       }
     });
@@ -47,7 +54,7 @@ const Visualization = {
       const selected = State.getSelectedIsochroneStartKey();
       if (selected !== marker._isochroneStartKey) {
         if (marker._icon) marker._icon.classList.remove('isochrone-start-point-icon--highlight');
-        if (marker._savedIsochroneIndex != null && typeof SavedIsochronesList !== 'undefined' && SavedIsochronesList.highlightRow) {
+        if (marker._savedIsochroneIndex != null) {
           SavedIsochronesList.highlightRow(marker._savedIsochroneIndex, false);
         }
       }
@@ -57,22 +64,20 @@ const Visualization = {
 
   // POI: Cafés, Restaurants, Bars/Kneipen (delegiert an PoiRenderer)
   updatePoiIcons() {
-    if (typeof PoiRenderer !== 'undefined') {
-      PoiRenderer.updatePoiIcons('cafe');
-      PoiRenderer.updatePoiIcons('restaurant');
-      PoiRenderer.updatePoiIcons('bar');
-    }
+    PoiRenderer.updatePoiIcons('cafe');
+    PoiRenderer.updatePoiIcons('restaurant');
+    PoiRenderer.updatePoiIcons('bar');
   },
-  drawCafes(places) { return PoiRenderer ? PoiRenderer.drawPois(places, 'cafe') : []; },
-  clearCafes(layers) { if (PoiRenderer) PoiRenderer.clearPois(layers); },
-  drawCafeSearchRadius(lat, lng, radiusMeters) { return PoiRenderer ? PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'cafe') : null; },
-  clearCafeSearchRadius() { if (PoiRenderer) PoiRenderer.clearPoiSearchRadius('cafe'); },
-  drawRestaurants(places) { return PoiRenderer ? PoiRenderer.drawPois(places, 'restaurant') : []; },
-  clearRestaurants(layers) { if (PoiRenderer) PoiRenderer.clearPois(layers); },
-  drawRestaurantSearchRadius(lat, lng, radiusMeters) { return PoiRenderer ? PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'restaurant') : null; },
-  clearRestaurantSearchRadius() { if (PoiRenderer) PoiRenderer.clearPoiSearchRadius('restaurant'); },
-  drawBars(places) { return PoiRenderer ? PoiRenderer.drawPois(places, 'bar') : []; },
-  clearBars(layers) { if (PoiRenderer) PoiRenderer.clearPois(layers); },
-  drawBarSearchRadius(lat, lng, radiusMeters) { return PoiRenderer ? PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'bar') : null; },
-  clearBarSearchRadius() { if (PoiRenderer) PoiRenderer.clearPoiSearchRadius('bar'); },
+  drawCafes(places) { return PoiRenderer.drawPois(places, 'cafe'); },
+  clearCafes(layers) { PoiRenderer.clearPois(layers); },
+  drawCafeSearchRadius(lat, lng, radiusMeters) { return PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'cafe'); },
+  clearCafeSearchRadius() { PoiRenderer.clearPoiSearchRadius('cafe'); },
+  drawRestaurants(places) { return PoiRenderer.drawPois(places, 'restaurant'); },
+  clearRestaurants(layers) { PoiRenderer.clearPois(layers); },
+  drawRestaurantSearchRadius(lat, lng, radiusMeters) { return PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'restaurant'); },
+  clearRestaurantSearchRadius() { PoiRenderer.clearPoiSearchRadius('restaurant'); },
+  drawBars(places) { return PoiRenderer.drawPois(places, 'bar'); },
+  clearBars(layers) { PoiRenderer.clearPois(layers); },
+  drawBarSearchRadius(lat, lng, radiusMeters) { return PoiRenderer.drawPoiSearchRadius(lat, lng, radiusMeters, 'bar'); },
+  clearBarSearchRadius() { PoiRenderer.clearPoiSearchRadius('bar'); },
 };

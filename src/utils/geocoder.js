@@ -1,5 +1,9 @@
 // ==== Geocoder: Adresssuche mit Photon ====
-const Geocoder = {
+
+import { State } from '../shared/core/state.js';
+import { Utils } from '../shared/core/utils.js';
+
+export const Geocoder = {
   _input: null,
   _clearButton: null,
   _suggestionsContainer: null,

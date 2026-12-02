@@ -1,5 +1,5 @@
 // ==== Konfiguration ====
-const CONFIG = {
+export const CONFIG = {
   DEFAULT_ISOCHRONE_COLOR: '#3388ff', // Standardfarbe Isochrone/Catchment (in JS referenzieren; CSS/HTML ggf. manuell abgleichen)
   // Overpass API: Reihenfolge = Fallback bei Fehlern (erster nicht erreichbar → nächster)
   OVERPASS_SERVERS: [
@@ -52,7 +52,7 @@ const CONFIG = {
  * Prüft ob der "Startpunkte merken" Modus für Isochronen aktiv ist
  * @returns {boolean}
  */
-function isRememberIsochroneStarts() {
+export function isRememberIsochroneStarts() {
   return CONFIG.REMEMBER_ISOCHRONE_STARTS === true;
 }
 
@@ -71,7 +71,7 @@ function isGitHubPagesHost() {
  * Prüft, ob das ÖPNV-Profil (Transitous) aktiv sein soll.
  * @returns {boolean}
  */
-function isTransitProfileEnabled() {
+export function isTransitProfileEnabled() {
   if (CONFIG.TRANSIT_PROFILE_ENABLED === false) return false;
   if (CONFIG.TRANSIT_PROFILE_AUTO_DISABLE_ON_GITHUB_PAGES === true && isGitHubPagesHost()) return false;
   return true;

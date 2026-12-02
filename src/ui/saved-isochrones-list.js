@@ -1,5 +1,13 @@
 // ==== Liste gespeicherter Isochronen-Startpunkte ====
-const SavedIsochronesList = {
+
+import { App } from '../app.js';
+import { CONFIG, isTransitProfileEnabled } from '../core/config.js';
+import { IsochroneParams } from '../features/isochrones/isochrone-params.js';
+import { State } from '../shared/core/state.js';
+import { Utils } from '../shared/core/utils.js';
+import { Geocoder } from '../utils/geocoder.js';
+
+export const SavedIsochronesList = {
   _container: null,
   _listGroup: null,
   _editIndex: null,
@@ -7,8 +15,7 @@ const SavedIsochronesList = {
   _editLocationDebounce: null,
 
   _isTransitEnabled() {
-    if (typeof isTransitProfileEnabled === 'function') return isTransitProfileEnabled();
-    return CONFIG?.TRANSIT_PROFILE_ENABLED !== false;
+    return isTransitProfileEnabled();
   },
 
   init() {
@@ -123,9 +130,7 @@ const SavedIsochronesList = {
       if (query.length < 2) return hideSug();
       const map = State.getMap && State.getMap();
       const center = map ? map.getCenter() : null;
-      const res = (typeof Geocoder !== 'undefined' && Geocoder.search)
-        ? await Geocoder.search(query, { lat: center?.lat, lng: center?.lng, limit: 8 })
-        : [];
+      const res = await Geocoder.search(query, { lat: center?.lat, lng: center?.lng, limit: 8 });
       showSug(res || []);
     };
     if (locInput) {
@@ -239,11 +244,9 @@ const SavedIsochronesList = {
     if (!this._isTransitEnabled() && profile === 'transit') profile = 'foot';
     const selectedCoords = this._editSelectedCoordinates; // vor dem Schließen sichern
     this._closeEditModal();
-    if (typeof App !== 'undefined' && App._onEditSavedIsochroneConfig) {
-      const cfg = { time_limit: timeMin * 60, buckets: buckets, profile: profile, color: color };
-      if (selectedCoords) cfg.center = selectedCoords;
-      App._onEditSavedIsochroneConfig(Number(index), cfg);
-    }
+    const cfg = { time_limit: timeMin * 60, buckets: buckets, profile: profile, color: color };
+    if (selectedCoords) cfg.center = selectedCoords;
+    App._onEditSavedIsochroneConfig(Number(index), cfg);
   },
 
   toggle(visible) {
@@ -307,7 +310,7 @@ const SavedIsochronesList = {
       row.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         State.setSelectedIsochroneStartKey(index);
-        if (typeof App !== 'undefined' && App.applyIsochroneSelectionHighlight) App.applyIsochroneSelectionHighlight();
+        App.applyIsochroneSelectionHighlight();
       });
 
       const timeMin = item.time_limit != null ? Math.round(item.time_limit / 60) : 10;
@@ -393,7 +396,7 @@ const SavedIsochronesList = {
       row.appendChild(btnGroup);
       this._container.appendChild(row);
     });
-    if (typeof App !== 'undefined' && App.applyIsochroneSelectionHighlight) App.applyIsochroneSelectionHighlight();
+    App.applyIsochroneSelectionHighlight();
   },
 
   _onToggleVisibility(index) {
@@ -401,11 +404,7 @@ const SavedIsochronesList = {
     if (index < 0 || index >= saved.length) return;
     saved[index].visible = saved[index].visible === false; // false → true, sonst → false
     State.setSavedIsochrones([...saved]);
-    if (typeof App !== 'undefined' && App._toggleSavedIsochroneVisibilityInPlace) {
-      App._toggleSavedIsochroneVisibilityInPlace(index);
-    } else if (typeof App !== 'undefined' && App._redrawAllSavedIsochrones) {
-      App._redrawAllSavedIsochrones();
-    }
+    App._toggleSavedIsochroneVisibilityInPlace(index);
     this.update();
   },
 
@@ -415,11 +414,7 @@ const SavedIsochronesList = {
     const removed = saved[index];
     const next = saved.filter((_, i) => i !== index);
     State.setSavedIsochrones(next);
-    if (typeof App !== 'undefined' && App._removeSavedIsochroneRenderAtIndex) {
-      App._removeSavedIsochroneRenderAtIndex(index, removed);
-    } else if (typeof App !== 'undefined' && App._redrawAllSavedIsochrones) {
-      App._redrawAllSavedIsochrones();
-    }
+    App._removeSavedIsochroneRenderAtIndex(index, removed);
     this.update();
     const exportBtn = Utils.getElement('#export-btn');
     if (exportBtn) {
@@ -429,16 +424,8 @@ const SavedIsochronesList = {
 
   _onClearAll() {
     State.clearSavedIsochrones();
-    if (typeof App !== 'undefined' && App._clearSavedIsochroneRenderState) {
-      App._clearSavedIsochroneRenderState();
-    } else {
-      MapRenderer.clearIsochrones();
-      MapRenderer.clearOverlap();
-      State.setOverlapPolygonLayers([]);
-    }
-    if (typeof App !== 'undefined' && App._updateNoTargetHint) {
-      App._updateNoTargetHint();
-    }
+    App._clearSavedIsochroneRenderState();
+    App._updateNoTargetHint();
     this.update();
     const exportBtn = Utils.getElement('#export-btn');
     if (exportBtn) {

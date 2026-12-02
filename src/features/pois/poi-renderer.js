@@ -1,4 +1,8 @@
 // ==== POI-Renderer: Cafés, Restaurants, Bars/Kneipen ====
+
+import { State } from '../../shared/core/state.js';
+import { MapRenderer } from '../../visualization/map-renderer.js';
+
 const POI_STYLE = {
   cafe: { color: '#92400e', fill: '#d97706', label: 'Café' },
   restaurant: { color: '#b91c1c', fill: '#dc2626', label: 'Restaurant' },
@@ -11,7 +15,7 @@ const POI_ICON_SVG = {
   bar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v5a2 2 0 0 1-2 2h0a2 2 0 0 1-2-2v-5L4 5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 21h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
 };
 
-const PoiRenderer = {
+export const PoiRenderer = {
   _computePolygonCentroid(latlngs) {
     const points = (latlngs || []).filter(c => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]));
     if (points.length === 0) return null;
