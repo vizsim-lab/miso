@@ -1,7 +1,7 @@
 # Umbauplan miso
 
 Ersetzt `doc/refactoring-empfehlungen.md`, `doc/umsetzungsphasen.md` und `docs/OPEN_TODOS.md`.
-Stand: Dezember 2026. Phase 0–2 sind umgesetzt (siehe unten), Phase 3 und 4 sind offen.
+Stand: Dezember 2026. Phase 0–3 sind umgesetzt (siehe unten), Phase 4 ist offen.
 
 ## Leitidee
 
@@ -63,20 +63,31 @@ Synthetische Daten, Node, echter Code aus dem Repo:
   in 27 Dateien von drei Hosts. Worker: 216 KB (68 KB gzip), nur bei Bedarf.
 - Nicht umgesetzt: `config.defaults.js` + lokale Überschreibung (weiter optional).
 
-## Phase 3 – H3-Zeitfeld im Worker (offen, mittel, größter Gewinn)
+## Phase 3 – H3-Zeitfeld im Worker ✅
 
-- GraphHopper: Bucket-Polygone einmal im Worker auf H3-Zellen umrechnen → Zelle → Sekunden
-  (Obergrenze des kleinsten Buckets). Sekunden statt Bucket-Index: Starts mit verschiedener
-  Bucket-Größe werden vergleichbar (die Einschränkung aus Phase 1 entfällt).
-- ÖPNV: Haltestellen direkt ins Zeitfeld schreiben (`gridDisk` + Fußweg), statt Kreise zu puffern
-  und zu vereinigen.
-- Überlappung, Systemoptimal und echte Einzugsgebiete als Zellen-Operationen.
-- Budget-Regler in Minuten ohne neue Abfrage; „Mehr Buckets (+1)“ wird überflüssig.
-- Turf entfernen. Nach Phase 2 im Bundle: 327 KB `turf-jsts` nur für den ÖPNV-Puffer (`turf.buffer`),
-  dazu `polygon-clipping` (auch im Worker). Hex-Snapping wird reine Darstellungsoption.
-- Transitous nach Schema lesen: `all[].place`, `duration` in Minuten (MOTIS-Quellcode),
-  `k` = Anzahl Verbindungen. JSON-Durchsuchen, Einheiten-Heuristik und URL-Kandidatenschleife entfallen;
-  `transitModes` weglassen (Default = alle).
+- `time-field.js`: Jede Isochrone wird zu „Zelle → Sekunden“ (Obergrenze bis zur Zellmitte).
+  GraphHopper: kleinster Bucket, in dem die Zellmitte liegt – mit eigenem Polyfill (Kanten nach
+  Breitenstreifen indiziert), weil `h3.polygonToCells` bei Polygonen mit Tausenden Punkten Sekunden
+  braucht. ÖPNV: von jeder Haltestelle `gridDisk` + Fußweg (nach Fahrt max. 15 min, ohne Fahrt 15 min ab
+  Start); die Zelle einer Haltestelle zählt immer. Mehr als `ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET` Zellen →
+  automatisch gröber.
+- Überlappung (langsamster Start ≤ Schwelle), Systemoptimal (Bucket-Kombination, Summe der
+  Bucket-Mitten) und neu **Einzugsgebiete** (schnellster Start, Gleichstand grau) als Zellen-Operationen.
+  Felder verschiedener Auflösung werden auf die gröbere umgerechnet.
+- Alles Rechnen im Worker (`compute-worker.js`, startet mit der ersten Anfrage); fällt er aus, rechnet
+  der Hauptthread (`compute-tasks.js` wird dann nachgeladen).
+- Zeitbudgets in Minuten statt Bucket-Index; Starts mit verschiedener Bucket-Größe sind vergleichbar,
+  der Hinweis „Unterschiedliche Bucket-Größen“ entfällt.
+- „Mehr Buckets (+1)“ bleibt (anders als geplant): Über das abgefragte Zeitlimit hinaus geht es nur mit
+  neuer Abfrage. Jeder Start bekommt einen Bucket seiner eigenen Größe dazu.
+- Hex-Raster ist reine Darstellung: Umschalten und Zellgröße wirken sofort auf alle Isochronen, ohne
+  neue Abfrage (Quelle – GraphHopper-Buckets bzw. Haltestellen – wird pro Isochrone gespeichert).
+- Turf entfernt (Flächen über `geo.js`). Transitous nach Schema: eine URL, `all[].place`,
+  `duration` in Minuten, `k`; ohne JSON-Durchsuchen, Einheiten-Heuristik, URL-Schleife und `transitModes`.
+- Gemessen in Chrome (synthetische Daten, Antworten sofort): ÖPNV 30 min / 1.200 Haltestellen
+  5,9 s → 0,35 s, Auto 60 min (12 Buckets, Hex) 3,8 s → 0,5 s, Systemoptimal 3 Starts ohne Hex
+  1,5 s → 0,07 s. Hauptthread vorher bis 5,8 s blockiert, jetzt keine Long Tasks.
+  Startseite lädt 1,21 MB JS (327 KB gzip) statt 1,76 MB; Worker 191 KB.
 
 ## Phase 4 – Rendering und State (offen, mittel)
 
@@ -98,6 +109,7 @@ Synthetische Daten, Node, echter Code aus dem Repo:
 ## Später / optional
 
 - Einwohner in Reichweite pro Bucket (mit dem Zeitfeld fast gratis).
+- Overlap/Systemoptimal als Zellen zeichnen (eine Source, Farbe per Property) statt vieler Polygone – Teil von Phase 4.
 - Startpunkte in URL/localStorage (teilbar, überleben Reload).
 - GraphHopper `/spt` (Reisezeit pro Knoten) statt `/isochrone` testen – Antwortgröße vorher messen.
 - MapLibre 5 → 6 separat prüfen.
