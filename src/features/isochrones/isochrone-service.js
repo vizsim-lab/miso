@@ -1,5 +1,13 @@
 // ==== Isochrone-Service: Isochrone vom GraphHopper-Server abfragen ====
-const IsochroneService = {
+
+import * as turf from '@turf/turf';
+import * as h3 from 'h3-js';
+import { CONFIG } from '../../core/config.js';
+import { EventBus, Events } from '../../shared/core/events.js';
+import { Utils } from '../../shared/core/utils.js';
+import { API } from '../../shared/domain/api.js';
+
+export const IsochroneService = {
   _metersToKm(m) {
     return (m || 0) / 1000;
   },
@@ -41,14 +49,11 @@ const IsochroneService = {
   },
 
   _selectHexesFromGrid(grid, polygonFeature) {
-    const centroidFn = typeof turf !== 'undefined' && turf.centroid;
-    const pipFn = typeof turf !== 'undefined' && turf.booleanPointInPolygon;
-    if (!centroidFn || !pipFn) return [];
     const selected = [];
     for (const hex of (grid?.features || [])) {
       try {
-        const c = centroidFn(hex);
-        if (pipFn(c, polygonFeature)) selected.push(hex);
+        const c = turf.centroid(hex);
+        if (turf.booleanPointInPolygon(c, polygonFeature)) selected.push(hex);
       } catch (_) {
         // ignore
       }
@@ -57,8 +62,6 @@ const IsochroneService = {
   },
 
   _hexSnapPolygonsH3(polygons, cellSizeM, maxCells) {
-    if (typeof h3 === 'undefined' || !h3.polygonToCells || !h3.cellsToMultiPolygon) return null;
-
     const feats = (polygons || []).map(p => this._ensureFeature(p)).filter(Boolean);
     if (!feats.length) return null;
 
@@ -126,7 +129,7 @@ const IsochroneService = {
       const props = { ...(f.properties || {}) };
       const cells = polyfillAtRes(f, res);
       if (!cells.length || cells.length > max) return f;
-      let mpCoords = null;
+      let mpCoords;
       try {
         mpCoords = h3.cellsToMultiPolygon(cells, true); // GeoJSON [lng,lat], closed loops
       } catch (_) {
@@ -159,12 +162,6 @@ const IsochroneService = {
   },
 
   _hexSnapPolygonsTurf(polygons, cellSizeM, maxCells, autoUpscale = true) {
-    const hexGridFn = typeof turf !== 'undefined' && turf.hexGrid;
-    const bboxFn = typeof turf !== 'undefined' && turf.bbox;
-    const dissolveFn = typeof turf !== 'undefined' && turf.dissolve;
-    const fcFn = typeof turf !== 'undefined' && turf.featureCollection;
-    if (!hexGridFn || !bboxFn || !dissolveFn || !fcFn) return polygons;
-
     const feats = (polygons || []).map(p => this._ensureFeature(p)).filter(Boolean);
     if (!feats.length) return polygons;
 
@@ -186,8 +183,8 @@ const IsochroneService = {
     let selectedOuter = [];
     let tries = 0;
     while (tries < 5) {
-      const bb = bboxFn(outer);
-      grid = hexGridFn(bb, cellKm, { units: 'kilometers' });
+      const bb = turf.bbox(outer);
+      grid = turf.hexGrid(bb, cellKm, { units: 'kilometers' });
       selectedOuter = this._selectHexesFromGrid(grid, outer);
       if (!autoUpscale) break;
       if (selectedOuter.length <= max) break;
@@ -204,7 +201,7 @@ const IsochroneService = {
       const props = { ...(f.properties || {}) };
       const selected = this._selectHexesFromGrid(grid, f);
       if (!selected.length || selected.length > max) return f;
-      const dissolved = dissolveFn(fcFn(selected));
+      const dissolved = turf.dissolve(turf.featureCollection(selected));
       const out = this._featureCollectionToMultiPolygon(dissolved, {
         ...props,
         _hex_snapped: true,

@@ -1,10 +1,28 @@
 // ==== Haupt-Orchestrierung (neu strukturiert) ====
-const App = {
+
+import { CONFIG, isRememberIsochroneStarts, isTransitProfileEnabled } from './core/config.js';
+import { IsochroneParams } from './features/isochrones/isochrone-params.js';
+import { IsochroneRenderer } from './features/isochrones/isochrone-renderer.js';
+import { IsochroneService } from './features/isochrones/isochrone-service.js';
+import { OverlapController } from './features/isochrones/overlap-controller.js';
+import { ExportService } from './services/export-service.js';
+import { EventBus, Events } from './shared/core/events.js';
+import { State } from './shared/core/state.js';
+import { Utils } from './shared/core/utils.js';
+import { ConfigSetupHandlers } from './ui/config-setup-handlers.js';
+import { SavedIsochronesList } from './ui/saved-isochrones-list.js';
+import { AsyncHelpers } from './utils/async-helpers.js';
+import { Geocoder } from './utils/geocoder.js';
+import { MapRenderer } from './visualization/map-renderer.js';
+import { Visualization } from './visualization/visualization.js';
+
+export const App = {
   /**
    * Initialisiert die Anwendung
    */
   async init() {
     this._overlapComputeWorker = null;
+    this._overlapWorkerFailed = false;
     this._overlapWorkerReqSeq = 1;
     this._overlapWorkerPending = new Map();
     this._overlapComputeCache = new Map();
@@ -59,14 +77,13 @@ const App = {
     
     this._setupRememberIsochroneStarts();
     this._setupOptimizationOverlap();
-    this._initOverlapComputeWorker();
     
     // Hinweis „Noch kein Ziel“ initial anzeigen/verstecken
     this._updateNoTargetHint();
   },
 
   _applyTransitProfileAvailability() {
-    const enabled = (typeof isTransitProfileEnabled === 'function') ? isTransitProfileEnabled() : true;
+    const enabled = isTransitProfileEnabled();
     const mainTransitBtn = Utils.getElement('#profile-transit');
     const editTransitBtn = document.querySelector('#edit-isochrone-profile-btns .edit-profile-btn[data-profile="transit"]');
     if (mainTransitBtn) mainTransitBtn.style.display = enabled ? '' : 'none';
@@ -97,10 +114,6 @@ const App = {
         }
       }
     }
-  },
-
-  _initOverlapComputeWorker() {
-    OverlapController.initOverlapComputeWorker(this);
   },
 
   _runOverlapWorkerTask(type, payload) {
@@ -732,13 +745,9 @@ const App = {
     if (currentMarker && currentMarker._icon) {
       currentMarker._icon.classList.toggle('isochrone-start-point-icon--highlight', key === 'current');
     }
-    if (typeof SavedIsochronesList !== 'undefined' && SavedIsochronesList.clearAllHighlights) {
-      SavedIsochronesList.clearAllHighlights();
-    }
+    SavedIsochronesList.clearAllHighlights();
     if (key !== null && key !== 'current' && typeof key === 'number') {
-      if (SavedIsochronesList && SavedIsochronesList.highlightRow) {
-        SavedIsochronesList.highlightRow(key, true);
-      }
+      SavedIsochronesList.highlightRow(key, true);
     }
   },
 
@@ -1022,12 +1031,3 @@ const App = {
   },
   
 };
-
-// ==== Start ====
-// Warte, bis das DOM geladen ist
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => App.init());
-} else {
-  App.init();
-}
-

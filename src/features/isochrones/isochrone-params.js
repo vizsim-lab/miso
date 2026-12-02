@@ -1,5 +1,9 @@
 // ==== Isochrone-Parameter Helper ====
-const IsochroneParams = {
+
+import { CONFIG } from '../../core/config.js';
+import { Utils } from '../../shared/core/utils.js';
+
+export const IsochroneParams = {
   /**
    * Erlaubte Bucket-Größen (Min.) = die Optionen des Auswahlfelds, damit Code und UI nicht auseinanderlaufen.
    * @param {string} selectId - ID des <select> (Hauptpanel oder Bearbeiten-Dialog)

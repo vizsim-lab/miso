@@ -1,5 +1,10 @@
 // ==== API-Funktionen ====
-const API = {
+
+import * as turf from '@turf/turf';
+import { CONFIG, isTransitProfileEnabled } from '../../core/config.js';
+import { ConfigSetupHandlers } from '../../ui/config-setup-handlers.js';
+
+export const API = {
   _getTransitModes() {
     return [
       'HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL', 'COACH',
@@ -14,8 +19,7 @@ const API = {
   },
 
   _isTransitEnabled() {
-    if (typeof isTransitProfileEnabled === 'function') return isTransitProfileEnabled();
-    return CONFIG?.TRANSIT_PROFILE_ENABLED !== false;
+    return isTransitProfileEnabled();
   },
 
   /**
@@ -173,9 +177,6 @@ const API = {
    * @param {{ timeLimit:number, buckets:number, origin?:[number,number] }} opts - origin = Startpunkt [lat, lng]
    */
   _buildTransitousBucketPolygons(points, { timeLimit, buckets, origin }) {
-    if (typeof turf === 'undefined') {
-      throw new Error('Turf.js fehlt: ÖPNV-Isochronen benötigen Turf für Buffer/Union.');
-    }
     const totalSec = Math.max(60, Number(timeLimit) || 600);
     const bucketCount = Math.max(1, Number(buckets) || 5);
     const stepSec = totalSec / bucketCount;
@@ -279,11 +280,8 @@ const API = {
   },
 
   _buildTransitousParams(point, maxTravelTimeMin) {
-    // Hole die gewählte Abfahrtszeit aus dem UI (falls verfügbar)
-    let departureTime = new Date();
-    if (typeof ConfigSetupHandlers !== 'undefined' && ConfigSetupHandlers.getTransitDepartureTime) {
-      departureTime = ConfigSetupHandlers.getTransitDepartureTime();
-    }
+    // Gewählte Abfahrtszeit aus dem UI
+    const departureTime = ConfigSetupHandlers.getTransitDepartureTime();
     
     return new URLSearchParams({
       one: `${point[0]},${point[1]}`,

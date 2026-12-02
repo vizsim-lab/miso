@@ -18,7 +18,7 @@ Web-Anwendung zur Berechnung und Darstellung von **Isochronen** (Erreichbarkeits
 ## Verwendung
 
 1. **Startpunkt setzen**: Einmal in die Karte klicken → Isochrone wird um den Klickpunkt berechnet (Standard: 10 Min, 5‑Minuten‑Buckets; Profil gemäß CONFIG, z. B. „bike“).
-2. **Einstellungen** (linkes Panel):
+2. **Einstellungen** (Panel rechts):
    - **Bucket-Größe (Min.)**: 5, 10 oder 20 – legt die Zeitstufen und die Schrittweite für das Zeitlimit fest.
    - **Zeitlimit (Min.)**: Nur Vielfache der Bucket-Größe (z. B. bei 5 Min: 5, 10, 15, …).
    - **Profil**: Fuß, Fahrrad, Auto oder ÖPNV (Transitous/Motis).
@@ -30,27 +30,37 @@ Web-Anwendung zur Berechnung und Darstellung von **Isochronen** (Erreichbarkeits
    - **Cafés / Restaurants / Bars-Kneipen hier suchen**: Sucht im Umkreis (600 m) und zeigt Treffer als Marker.
 5. **Export**: Button „Export“ lädt die aktuelle bzw. alle gespeicherten Isochronen als GeoJSON herunter.
 
-## Lokaler Start (Transitous direkt, Proxy optional)
+## Entwicklung
 
-Standardmäßig nutzt die App Transitous direkt (CORS-fähig). Für lokale Entwicklung liegt trotzdem ein minimaler Dev-Server im Repo:
+Voraussetzung: Node.js 22.12 oder neuer.
 
 ```bash
-node dev-server.mjs
+npm install      # Abhängigkeiten laut package-lock.json
+npm run dev      # Dev-Server mit Hot Reload: http://localhost:5173
+npm test         # Vitest: Rechenfunktionen + Durchlauf der App in jsdom
+npm run lint     # ESLint
+npm run build    # Produktions-Build nach dist/
+npm run preview  # dist/ lokal ansehen
 ```
 
-Dann im Browser öffnen:
+Im Dev-Server stehen die wichtigsten Objekte in der Browser-Konsole unter `miso` bereit
+(z. B. `miso.State.getSavedIsochrones()`); im Build gibt es keine globalen Objekte.
 
-- `http://localhost:3000`
+Der Dev-Server leitet außerdem an Transitous weiter (mit eigenem User-Agent):
 
-Der Server liefert statische Dateien aus dem Projekt aus und kann zusätzlich proxyn:
+- `/transitous/…` → `https://api.transitous.org/…` (fehlendes `/api` wird ergänzt)
+- `/api/…` → `https://api.transitous.org/api/…`
 
-- `/transitous/*` -> `https://api.transitous.org/*`
-- `/api/*` -> `https://api.transitous.org/*` (Fallback, falls im Frontend bereits `/api/...` verwendet wird)
+Standardmäßig nutzt die App Transitous direkt (`https://api.transitous.org/api/v1/one-to-all`, CORS-fähig).
+Optional kann `TRANSITOUS_ONE_TO_ALL_URL` auf `/transitous/api/v1/one-to-all` gesetzt werden, wenn der
+Proxy genutzt werden soll.
 
-Hinweis:
+## Deployment (GitHub Pages)
 
-- Default ist direkter Zugriff über `https://api.transitous.org/api/v1/one-to-all`.
-- Optional kann `TRANSITOUS_ONE_TO_ALL_URL` auf `/transitous/api/v1/one-to-all` gesetzt werden, falls ein eigener Proxy gewünscht ist.
+`.github/workflows/pages.yml` baut bei jedem Push auf `main` und veröffentlicht `dist/` auf GitHub Pages.
+Dafür muss unter **Settings → Pages → Source** „GitHub Actions“ eingestellt sein. „Deploy from a branch“
+funktioniert nicht mehr, weil `index.html` jetzt erst durch den Build lauffähig wird.
+`.github/workflows/ci.yml` prüft jeden Push und Pull Request (Lint, Tests, Build).
 
 ## Projektstruktur
 
@@ -58,15 +68,21 @@ Hinweis:
 miso/
 ├── index.html              # Einstiegsseite & Kontextmenüs
 ├── style.css               # Layout & Komponenten
+├── package.json            # Skripte und Abhängigkeiten (Lockfile: package-lock.json)
+├── vite.config.js          # Build, Dev-Server-Proxy, Vitest
+├── eslint.config.js
 ├── README.md
 ├── LICENSE                 # AGPL-3.0
 ├── miso_logo.svg           # Logo
 │
+├── .github/workflows/      # CI (Lint, Tests, Build) und Deployment auf GitHub Pages
 ├── docs/                   # Doku
 │   ├── PLAN.md             # Umbauplan (Performance, Vereinfachung)
 │   └── TRANSITOUS_PROXY_TODOS.md
+├── tests/                  # Vitest (Rechenfunktionen, App-Durchlauf in jsdom)
 │
 └── src/
+    ├── main.js             # Einstiegspunkt: CSS, Module, App-Start
     ├── app.js              # App-Initialisierung, Event-Handler, Isochrone-Logik
     │
     ├── core/
@@ -81,7 +97,8 @@ miso/
     │
     ├── features/
     │   ├── isochrones/     # isochrone-service, isochrone-params, isochrone-renderer,
-    │   │                   # overlap-renderer, overlap-controller
+    │   │                   # overlap-compute (Rechnen), overlap-renderer (Zeichnen),
+    │   │                   # overlap-controller, time-labels
     │   └── pois/           # overpass-service, poi-renderer
     │
     ├── visualization/
@@ -98,7 +115,7 @@ miso/
     │   └── geocoder.js      # Adresssuche
     │
     └── workers/
-        └── overlap-worker.js # Überlappung/Systemoptimal im Web Worker
+        └── overlap-worker.js # Überlappung/Systemoptimal im Web Worker (Modul-Worker)
 ```
 
 ## Technologie-Stack
@@ -108,8 +125,9 @@ miso/
 - **GraphHopper API**: Isochrone-Endpunkt (Fuß/Fahrrad/Auto)
 - **Transitous API**: one-to-all Endpunkt für ÖPNV (Approximation via Buffer/Union im Browser)
 - **Overpass API**: POI-Abfragen (Cafés, Restaurants, Bars/Kneipen)
-- **Turf.js**: Überlappungsflächen (Schnittmengen)
-- **Vanilla JavaScript**: Kein Framework, modulare Skripte
+- **Turf.js**: Überlappungsflächen (Schnittmengen), ÖPNV-Fußwegpuffer
+- **Vanilla JavaScript** (ES-Module), gebündelt mit **Vite**; kein Framework
+- **Vitest** + **ESLint**: Tests und Lint, in GitHub Actions
 - **Event-Bus**: Lose Kopplung (z. B. `ISOCHRONE_CALCULATED`, `ISOCHRONE_CALCULATING`)
 
 ## Konfiguration
@@ -117,14 +135,14 @@ miso/
 Wichtige Einträge in `src/core/config.js`:
 
 ```javascript
-CONFIG = {
+export const CONFIG = {
   GH_ISOCHRONE_URL: "https://ghroute.vizsim.de/isochrone",  // GraphHopper Isochrone-API
-   TRANSITOUS_ONE_TO_ALL_URL: "https://api.transitous.org/api/v1/one-to-all", // ÖPNV one-to-all (direkt)
+  TRANSITOUS_ONE_TO_ALL_URL: "https://api.transitous.org/api/v1/one-to-all", // ÖPNV one-to-all (direkt)
   TRANSIT_PROFILE_ENABLED: true,      // ÖPNV-Profil global an/aus
-   TRANSIT_PROFILE_AUTO_DISABLE_ON_GITHUB_PAGES: false, // auf *.github.io automatisch aus (optional)
-   ISOCHRONE_TIME_LIMIT: 1500,       // Sekunden (wird aus UI abgeleitet)
-   ISOCHRONE_BUCKET_SIZE_MIN: 5,     // 5, 10 oder 20 Minuten
-   PROFILE: "bike",                  // "foot" | "bike" | "car" | "transit"
+  TRANSIT_PROFILE_AUTO_DISABLE_ON_GITHUB_PAGES: false, // auf *.github.io automatisch aus (optional)
+  ISOCHRONE_TIME_LIMIT: 1500,       // Sekunden (wird aus UI abgeleitet)
+  ISOCHRONE_BUCKET_SIZE_MIN: 5,     // 5, 10 oder 20 Minuten
+  PROFILE: "bike",                  // "foot" | "bike" | "car" | "transit"
   REMEMBER_ISOCHRONE_STARTS: false, // Startpunkte merken
   OPTIMIZATION_MODE: "none",       // "none" | "overlap" | "system_optimal"
   OVERPASS_SERVERS: [ "https://overpass-api.de/api/", ... ], // Fallback-Liste

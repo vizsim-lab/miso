@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>miso – where isochrones meet</title>
   <link rel="icon" type="image/svg+xml" href="miso_logo.svg" />
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.18.0/dist/maplibre-gl.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" />
-  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="panel" id="main-panel">
@@ -437,49 +434,7 @@
     </div>
   </div>
 
-  <script src="https://unpkg.com/maplibre-gl@5.18.0/dist/maplibre-gl.js"></script>
-  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
-  <script src="https://unpkg.com/h3-js@4.4.0/dist/h3-js.umd.js"></script>
-  <script src="https://unpkg.com/pmtiles@4.4.0/dist/pmtiles.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/de.js"></script>
-  
-  <!-- Core -->
-  <script src="src/shared/core/utils.js"></script>
-  <script src="src/shared/core/state.js"></script>
-  <script src="src/core/config.js"></script>
-  <script src="src/shared/core/events.js"></script>
-  
-  <!-- Domain -->
-  <script src="src/shared/domain/api.js"></script>
-  
-  <!-- Services -->
-  <script src="src/features/isochrones/isochrone-service.js"></script>
-  <script src="src/features/isochrones/isochrone-params.js"></script>
-  <script src="src/services/export-service.js"></script>
-  <script src="src/features/pois/overpass-service.js"></script>
-  
-  <!-- Visualization -->
-  <script src="src/features/pois/poi-renderer.js"></script>
-  <script src="src/visualization/visualization.js"></script>
-  <script src="src/visualization/map-renderer.js"></script>
-  <script src="src/features/isochrones/isochrone-renderer.js"></script>
-  <script src="src/features/isochrones/overlap-renderer.js"></script>
-  
-  <!-- Utils -->
-  <script src="src/utils/async-helpers.js"></script>
-  <script src="src/utils/geocoder.js"></script>
-  
-  <!-- UI -->
-  <script src="src/ui/saved-isochrones-list.js"></script>
-  <script src="src/ui/config-setup-handlers.js"></script>
-  <script src="src/ui/map-layer-controls.js"></script>
-  
-  <!-- Controller -->
-  <script src="src/features/isochrones/overlap-controller.js"></script>
-  
-  <!-- App -->
-  <script src="src/app.js"></script>
+  <!-- Bibliotheken, CSS und App-Module bündelt Vite ab src/main.js -->
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>
-

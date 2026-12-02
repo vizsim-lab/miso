@@ -1,5 +1,9 @@
 // ==== Overpass Service: Abfragen von OpenStreetMap-Daten ====
-const OverpassService = {
+
+import { CONFIG } from '../../core/config.js';
+import { Utils } from '../../shared/core/utils.js';
+
+export const OverpassService = {
   _defaultServers: [
     'https://overpass-api.de/api/',
     'https://overpass.kumi.systems/api/',
@@ -24,7 +28,7 @@ const OverpassService = {
   },
 
   async _fetchWithFallback(query, entityType) {
-    const servers = (typeof CONFIG !== 'undefined' && CONFIG.OVERPASS_SERVERS?.length)
+    const servers = CONFIG.OVERPASS_SERVERS?.length
       ? CONFIG.OVERPASS_SERVERS
       : this._defaultServers;
     let lastResponse = null;

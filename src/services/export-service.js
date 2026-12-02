@@ -1,5 +1,10 @@
 // ==== Export-Service: Export-Funktionalität ====
-const ExportService = {
+
+import { EventBus, Events } from '../shared/core/events.js';
+import { State } from '../shared/core/state.js';
+import { Utils } from '../shared/core/utils.js';
+
+export const ExportService = {
   /**
    * Exportiert Isochrone(n) als GeoJSON. Bei "Startpunkte merken" alle gespeicherten, sonst die aktuelle.
    */

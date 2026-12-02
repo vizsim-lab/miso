@@ -1,7 +1,12 @@
 // ==== Isochrone-Renderer: Zeichnet Isochrone-Polygone auf der Karte ====
 // Einfarbig (optional pro Startpunkt): innen kräftig, nach außen abnehmende Intensität
 
-const ISOCHRONE_WHITE = { r: 245, g: 250, b: 255 };
+import maplibregl from 'maplibre-gl';
+import * as turf from '@turf/turf';
+import { CONFIG } from '../../core/config.js';
+import { State } from '../../shared/core/state.js';
+import { MapRenderer } from '../../visualization/map-renderer.js';
+import { getTimeBucketLabel } from './time-labels.js';
 
 function hexToRgb(hex) {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
@@ -29,7 +34,7 @@ function getBucketStyle(bucket, buckets, baseRgb) {
   return { fillColor, lineColor, fillOpacity, strokeOpacity };
 }
 
-const IsochroneRenderer = {
+export const IsochroneRenderer = {
   getStyleForBucket(bucket, buckets, colorHex) {
     const baseRgb = (colorHex && hexToRgb(colorHex)) || null;
     return getBucketStyle(bucket, buckets, baseRgb);
@@ -115,10 +120,10 @@ const IsochroneRenderer = {
 
   _estimateGeometryArea(geom) {
     if (!geom) return 0;
-    if (typeof turf !== 'undefined' && typeof turf.area === 'function') {
-      try {
-        return turf.area({ type: 'Feature', geometry: geom, properties: {} }) || 0;
-      } catch (_) {}
+    try {
+      return turf.area({ type: 'Feature', geometry: geom, properties: {} }) || 0;
+    } catch (_) {
+      // Fallback unten: grobe Bounding-Box-Fläche
     }
     const flatten = (coordinates) => {
       const out = [];
@@ -142,21 +147,8 @@ const IsochroneRenderer = {
     });
     return Math.max(0, (maxX - minX) * (maxY - minY));
   },
-  /**
-   * Berechnet die Anzeige-Zeit für einen Bucket (in Minuten).
-   * @param {number} bucket - Index 0..buckets-1
-   * @param {number} timeLimit - Zeitlimit in Sekunden
-   * @param {number} buckets - Anzahl Buckets
-   * @returns {string} - z.B. "0–2 min"
-   */
-  getTimeBucketLabel(bucket, timeLimit, buckets) {
-    const step = timeLimit / buckets;
-    const minSec = bucket * step;
-    const maxSec = (bucket + 1) * step;
-    const minMin = Math.round(minSec / 60);
-    const maxMin = Math.round(maxSec / 60);
-    return `${minMin}–${maxMin} min`;
-  },
+  // Reine Funktion in time-labels.js (auch im Worker nutzbar)
+  getTimeBucketLabel,
 
   /**
    * Konvertiert GeoJSON-Koordinaten zu Leaflet LatLng.
@@ -396,7 +388,7 @@ const IsochroneRenderer = {
     const layerGroup = State.getLayerGroup();
     if (!layerGroup) return [];
 
-    const { center, polygons, time_limit, buckets, color } = isochroneResult;
+    const { polygons, time_limit, buckets, color } = isochroneResult;
     const baseRgb = (color && hexToRgb(color)) || null;
 
     const layers = [];

@@ -1,5 +1,10 @@
 // ==== Karten-Layer-Steuerung (Basemap, Terrain, Hillshade) ====
 
+import { CONFIG } from '../core/config.js';
+import { EventBus, Events } from '../shared/core/events.js';
+import { State } from '../shared/core/state.js';
+import { MapRenderer } from '../visualization/map-renderer.js';
+
 (function () {
   const THUMB_BASE = 'https://raw.githubusercontent.com/vizsim/missing_mapillary_gh-routing/main/thumbs';
   const THUMB_URLS = {
@@ -11,9 +16,7 @@
   let _currentOverlay = 'none';  // 'none' | 'osm' | 'satellite'
 
   function getMap() {
-    if (typeof State !== 'undefined' && State.getMap) return State.getMap();
-    if (typeof MapRenderer !== 'undefined' && MapRenderer.getMap) return MapRenderer.getMap();
-    return null;
+    return State.getMap() || MapRenderer.getMap();
   }
 
   /**
@@ -181,7 +184,7 @@
 
     // Overlay-Kacheln: UI-Toggle + Layer ein-/ausblenden
     const einwohnerTile = document.querySelector('.overlay-tile[data-overlay="einwohner"]');
-    if (einwohnerTile && typeof CONFIG !== 'undefined' && CONFIG.POPULATION_LAYER_VISIBLE) {
+    if (einwohnerTile && CONFIG.POPULATION_LAYER_VISIBLE) {
       einwohnerTile.classList.add('active');
     }
     document.querySelectorAll('.overlay-tile').forEach(function (btn) {
@@ -203,14 +206,10 @@
       init();
       return;
     }
-    if (typeof EventBus !== 'undefined' && typeof Events !== 'undefined') {
-      EventBus.on(Events.MAP_READY, function onReady() {
-        EventBus.off(Events.MAP_READY, onReady);
-        init();
-      });
-    } else {
-      setTimeout(runWhenMapReady, 50);
-    }
+    EventBus.on(Events.MAP_READY, function onReady() {
+      EventBus.off(Events.MAP_READY, onReady);
+      init();
+    });
   }
 
   if (document.readyState === 'loading') {
