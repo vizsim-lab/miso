@@ -125,7 +125,9 @@ const API = {
         const tSec = this._pickTravelTimeSeconds(it);
         if (!coord || tSec == null || !Number.isFinite(tSec)) return null;
         if (!Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) return null;
-        return { coord, tSec };
+        // MOTIS: k = Anzahl genutzter Verbindungen (0 = ohne ÖPNV, nur zu Fuß; 1 = direkt; 2 = 1 Umstieg …)
+        const k = (it && it.k != null && Number.isFinite(Number(it.k))) ? Number(it.k) : null;
+        return { coord, tSec, k };
       })
       .filter(Boolean);
 
@@ -164,7 +166,13 @@ const API = {
     return arr.map((p) => ({ ...p, tSec: p.tSec * factor }));
   },
 
-  _buildTransitousBucketPolygons(points, { timeLimit, buckets }) {
+  /**
+   * Baut Bucket-Polygone aus erreichbaren Haltestellen: um jede Haltestelle ein Fußweg-Puffer
+   * mit der Restzeit. Fußweg max. CONFIG.TRANSITOUS_MAX_PRE_POST_WALK_SEC (Vorweg gesamt bzw. Nachweg).
+   * @param {Array<{coord:[number,number], tSec:number, k:(number|null)}>} points
+   * @param {{ timeLimit:number, buckets:number, origin?:[number,number] }} opts - origin = Startpunkt [lat, lng]
+   */
+  _buildTransitousBucketPolygons(points, { timeLimit, buckets, origin }) {
     if (typeof turf === 'undefined') {
       throw new Error('Turf.js fehlt: ÖPNV-Isochronen benötigen Turf für Buffer/Union.');
     }
@@ -180,6 +188,10 @@ const API = {
       .filter((p) => p.tSec <= totalSec)
       .sort((a, b) => a.tSec - b.tSec)
       .slice(0, maxPoints);
+    // Startpunkt selbst als Quelle: von dort kann man direkt zu Fuß los (nicht nur über Haltestellen).
+    if (Array.isArray(origin) && origin.length === 2 && Number.isFinite(Number(origin[0])) && Number.isFinite(Number(origin[1]))) {
+      reachable.unshift({ coord: [Number(origin[1]), Number(origin[0])], tSec: 0, k: 0 });
+    }
 
     const out = [];
     for (let bucket = 0; bucket < bucketCount; bucket++) {
@@ -189,12 +201,13 @@ const API = {
       reachable.forEach((p) => {
         if (p.tSec > thresholdSec) return;
         let remaining = Math.max(0, thresholdSec - p.tSec);
-        // Punkte nahe dem Start (nur Fußweg): Restzeit-Puffer auf verbleibendes Vorweg-Budget begrenzen (max 15 Min. ab Start)
-        if (p.tSec <= maxWalkSec) {
-          remaining = Math.min(remaining, maxWalkSec - p.tSec);
-        } else {
-          // Punkte nach ÖPNV: Nachweg max. 15 Min.
+        const usedTransit = (p.k != null) ? p.k > 0 : p.tSec > maxWalkSec; // ohne k: alte Zeit-Heuristik
+        if (usedTransit) {
+          // Nach ÖPNV-Fahrt: Nachweg max. 15 Min.
           remaining = Math.min(remaining, maxWalkSec);
+        } else {
+          // Nur zu Fuß erreicht: Fußweg insgesamt max. 15 Min. ab Start
+          remaining = Math.min(remaining, Math.max(0, maxWalkSec - p.tSec));
         }
         const radiusM = remaining * walkSpeedMps;
         if (radiusM < minRadiusM) return;
@@ -370,7 +383,7 @@ const API = {
       timeLimitSec: timeLimit,
       maxTravelTimeMin
     });
-    const polygons = this._buildTransitousBucketPolygons(normalizedPoints, { timeLimit, buckets });
+    const polygons = this._buildTransitousBucketPolygons(normalizedPoints, { timeLimit, buckets, origin: point });
     if (!polygons.length) {
       throw new Error('Transitous: Keine Isochronen-Polygone aus den erreichbaren Punkten erzeugt.');
     }
