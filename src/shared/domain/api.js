@@ -3,6 +3,20 @@
 import { CONFIG, isTransitProfileEnabled } from '../../core/config.js';
 import { ConfigSetupHandlers } from '../../ui/config-setup-handlers.js';
 
+/** Fehler, dessen Text so in der Oberfläche stehen kann. */
+export class ApiError extends Error {}
+
+/** Lesbare Meldung aus einer Fehlerantwort (GraphHopper/MOTIS schicken JSON mit „message“). */
+async function errorDetail(res, maxLen) {
+  const txt = await res.text().catch(() => '');
+  try {
+    const json = JSON.parse(txt);
+    const msg = json?.message || json?.error?.message;
+    if (msg) return String(msg).slice(0, maxLen);
+  } catch (_) { /* kein JSON */ }
+  return txt.slice(0, maxLen);
+}
+
 export const API = {
   _isTransitProfile(profile) {
     const p = String(profile || '').toLowerCase();
@@ -27,7 +41,7 @@ export const API = {
     const profile = options.profile ?? CONFIG.PROFILE;
     if (this._isTransitProfile(profile)) {
       if (!this._isTransitEnabled()) {
-        throw new Error('ÖPNV-Profil ist deaktiviert (TRANSIT_PROFILE_ENABLED / GitHub-Pages-Auto-Disable).');
+        throw new ApiError('ÖPNV-Profil ist deaktiviert (TRANSIT_PROFILE_ENABLED / GitHub-Pages-Auto-Disable).');
       }
       return this._fetchTransitousIsochrone(point, { timeLimit, signal: options.signal });
     }
@@ -44,11 +58,15 @@ export const API = {
     });
 
     const url = `${CONFIG.GH_ISOCHRONE_URL}?${params}`;
-    const res = await fetch(url, { signal: options.signal });
-
+    let res;
+    try {
+      res = await fetch(url, { signal: options.signal });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new ApiError(`Isochronen-Server nicht erreichbar (${err?.message || err}).`, { cause: err });
+    }
     if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(`Isochrone-Fehler ${res.status}: ${txt.slice(0, 200)}`);
+      throw new ApiError(`Isochrone-Fehler ${res.status}: ${await errorDetail(res, 200)}`);
     }
 
     return res.json();
@@ -101,19 +119,18 @@ export const API = {
       res = await fetch(url, { headers: { Accept: 'application/json' }, signal });
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
-      throw new Error(`Transitous ist nicht erreichbar (${err?.message || err}).`, { cause: err });
+      throw new ApiError(`Transitous ist nicht erreichbar (${err?.message || err}).`, { cause: err });
     }
     if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      throw new Error(`Transitous-Fehler ${res.status}: ${txt.slice(0, 220)}`);
+      throw new ApiError(`Transitous-Fehler ${res.status}: ${await errorDetail(res, 220)}`);
     }
     const json = await res.json();
     if (json?.error) {
-      throw new Error(`Transitous-Fehler: ${json.error.message || json.error.code || 'unbekannt'}`);
+      throw new ApiError(`Transitous-Fehler: ${json.error.message || json.error.code || 'unbekannt'}`);
     }
     const transitSources = this._transitSourcesFromResponse(json, point);
     if (transitSources.length <= 1) {
-      throw new Error('Keine Haltestelle in Reichweite – bitte näher an einem ÖV-Haltepunkt suchen.');
+      throw new ApiError('Keine Haltestelle in Reichweite – bitte näher an einem ÖV-Haltepunkt suchen.');
     }
     return { transitSources };
   }
