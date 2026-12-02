@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('maplibre-gl', async () => {
   const { createMaplibreStub } = await import('./helpers/maplibre-stub.js');
-  return { default: createMaplibreStub() };
+  return createMaplibreStub();
 });
 
 const { OverlapController } = await import('../src/features/isochrones/overlap-controller.js');

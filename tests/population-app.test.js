@@ -10,7 +10,7 @@ import { createFakeNetwork, loadIndexHtml, waitFor } from './helpers/app-env.js'
 
 vi.mock('maplibre-gl', async () => {
   const { createMaplibreStub } = await import('./helpers/maplibre-stub.js');
-  return { default: createMaplibreStub() };
+  return createMaplibreStub();
 });
 
 const archive = new Uint8Array(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/population-test.pmtiles')));

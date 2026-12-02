@@ -5,11 +5,16 @@
 // Isochronen und Analyse liegen unter den Beschriftungen der Grundkarte, POIs darüber.
 // Startpunkte sind verschiebbare DOM-Marker (Schlüssel: 'current' oder Isochronen-ID).
 
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+// MapLibre 6 sucht seinen Worker neben maplibre-gl.mjs; nach dem Bündeln liegt er woanders (Vite: ?url)
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import * as pmtiles from 'pmtiles';
 import { CONFIG } from '../core/config.js';
 import { EventBus, Events } from '../shared/core/events.js';
 import { State } from '../shared/core/state.js';
+import { Utils } from '../shared/core/utils.js';
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const OPNV_TILE_URL = 'https://pt.facilmap.org/tile/{z}/{x}/{y}.png';
@@ -68,13 +73,23 @@ export const MapView = {
   _pmtilesProtocol: null,
 
   init() {
-    const map = new maplibregl.Map({
-      container: 'map',
-      center: [CONFIG.MAP_CENTER[1], CONFIG.MAP_CENTER[0]],
-      zoom: CONFIG.MAP_ZOOM,
-      style: STYLE_URL,
-      transformRequest: (url) => this._transformRequest(url)
-    });
+    let map;
+    try {
+      map = new maplibregl.Map({
+        container: 'map',
+        center: [CONFIG.MAP_CENTER[1], CONFIG.MAP_CENTER[0]],
+        zoom: CONFIG.MAP_ZOOM,
+        style: STYLE_URL,
+        transformRequest: (url) => this._transformRequest(url)
+      });
+    } catch (err) {
+      // MapLibre 6 braucht WebGL2; ohne wirft der Konstruktor
+      if (err instanceof maplibregl.GPUInitializationError) {
+        Utils.showError('Die Karte braucht WebGL2 – dieser Browser bzw. diese Grafikkarte unterstützt es nicht.', { duration: 0 });
+        return;
+      }
+      throw err;
+    }
     const navEl = document.getElementById('custom-nav-control');
     const nav = new maplibregl.NavigationControl();
     if (navEl) navEl.appendChild(nav.onAdd(map));

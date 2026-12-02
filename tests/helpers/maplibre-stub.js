@@ -100,10 +100,16 @@ export function createMaplibreStub() {
     onAdd() { return document.createElement('div'); }
   }
 
+  class GPUInitializationError extends Error {}
+
   const protocols = new globalThis.Map();
+  let workerUrl = '';
+  // MapLibre 6: nur benannte Exporte (kein default)
   return {
-    Map, Marker, Popup, NavigationControl,
+    Map, Marker, Popup, NavigationControl, GPUInitializationError,
     addProtocol(name, fn) { protocols.set(name, fn); },
+    setWorkerUrl(url) { workerUrl = url; },
+    getWorkerUrl() { return workerUrl; },
     _protocols: protocols
   };
 }
