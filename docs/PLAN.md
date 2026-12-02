@@ -167,5 +167,8 @@ Synthetische Daten, Node, echter Code aus dem Repo:
 
 - GraphHopper `/spt` (Reisezeit pro Knoten) statt `/isochrone` testen – Antwortgröße vorher messen
   (Server von der Entwicklungsumgebung aus nicht erreichbar).
-- MapLibre 5 → 6 separat prüfen.
+- MapLibre 5 → 6 (eigener PR): Code-Änderungen klein (benannte Importe, `setWorkerUrl` für Vite,
+  Hinweis ohne WebGL2), alle Tests und Chrome-Prüfungen grün, Zeiten gleich bis etwas besser.
+  Nachteil: MapLibre lädt seinen Worker jetzt als eigene Datei (557 KB, 159 KB gzip) statt eingebettet –
+  insgesamt ~180 KB gzip mehr (273 → 456 KB), parallel geladen und gecacht.
 - Einwohner: Zahlen am echten Archiv gegen amtliche Werte stichprobenartig prüfen.

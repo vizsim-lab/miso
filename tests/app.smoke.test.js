@@ -6,7 +6,7 @@ import { createFakeNetwork, loadIndexHtml, sleep, waitFor } from './helpers/app-
 
 vi.mock('maplibre-gl', async () => {
   const { createMaplibreStub } = await import('./helpers/maplibre-stub.js');
-  return { default: createMaplibreStub() };
+  return createMaplibreStub();
 });
 vi.mock('pmtiles', () => ({ Protocol: class { constructor() { this.tile = () => {}; } } }));
 

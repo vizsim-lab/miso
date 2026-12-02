@@ -5,11 +5,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('maplibre-gl', async () => {
   const { createMaplibreStub } = await import('./helpers/maplibre-stub.js');
-  return { default: createMaplibreStub() };
+  return createMaplibreStub();
 });
 vi.mock('pmtiles', () => ({ Protocol: class { constructor() { this.tile = () => {}; } } }));
 
-const { default: maplibregl } = await import('maplibre-gl');
+const maplibregl = await import('maplibre-gl');
 const { MapView, MAP_LAYERS } = await import('../src/visualization/map-view.js');
 const { EventBus, Events } = await import('../src/shared/core/events.js');
 const { CONFIG } = await import('../src/core/config.js');
