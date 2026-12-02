@@ -15,7 +15,7 @@ export const ExportService = {
     const hasSingle = single && single.polygons && single.polygons.length > 0;
 
     if (!hasSaved && !hasSingle) {
-      Utils.showError('Keine Isochrone zum Exportieren vorhanden.', true);
+      Utils.showError('Keine Isochrone zum Exportieren vorhanden.');
       return;
     }
 

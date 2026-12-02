@@ -1,220 +1,76 @@
-// ==== Karten-Layer-Steuerung (Basemap, Terrain, Hillshade) ====
+// ==== Karten-Einstellungen (Grundkarte, Gelände, Schummerung, Overlays) ====
+// Die Oberfläche hält den Zustand (ausgewählter Button, Checkboxen, aktive Kacheln); nach dem Laden
+// des Kartenstils wird er einmal auf die Karte übertragen (MAP_STYLE_READY).
 
 import { CONFIG } from '../core/config.js';
 import { EventBus, Events } from '../shared/core/events.js';
-import { State } from '../shared/core/state.js';
-import { MapRenderer } from '../visualization/map-renderer.js';
+import { MapView } from '../visualization/map-view.js';
 
-(function () {
-  const THUMB_BASE = 'https://raw.githubusercontent.com/vizsim/missing_mapillary_gh-routing/main/thumbs';
-  const THUMB_URLS = {
-    standard: THUMB_BASE + '/thumb-standard.png',
-    osm: THUMB_BASE + '/thumb-osm.png',
-    satellite: THUMB_BASE + '/thumb-satellite.png'
-  };
+const THUMB_BASE = 'https://raw.githubusercontent.com/vizsim/missing_mapillary_gh-routing/main/thumbs';
+const THUMB_URLS = {
+  standard: THUMB_BASE + '/thumb-standard.png',
+  osm: THUMB_BASE + '/thumb-osm.png',
+  satellite: THUMB_BASE + '/thumb-satellite.png'
+};
 
-  let _currentOverlay = 'none';  // 'none' | 'osm' | 'satellite'
+const $ = (id) => document.getElementById(id);
+const basemapButtons = () => document.querySelectorAll('.basemap-btn');
+const overlayTiles = () => document.querySelectorAll('.overlay-tile');
 
-  function getMap() {
-    return State.getMap() || MapRenderer.getMap();
-  }
+export const MapLayerControls = {
+  _basemap: 'standard',
 
-  /**
-   * Apply basemap overlay visibility and terrain/hillshade from UI state.
-   * Called after each style load so state is restored.
-   */
-  function applyMapLayerState(map) {
-    if (!map || !map.getStyle()) return;
-    try {
-      if (map.getLayer('osm-layer')) {
-        map.setLayoutProperty('osm-layer', 'visibility', _currentOverlay === 'osm' ? 'visible' : 'none');
-      }
-      if (map.getLayer('satellite-layer')) {
-        map.setLayoutProperty('satellite-layer', 'visibility', _currentOverlay === 'satellite' ? 'visible' : 'none');
-      }
-      if (map.getLayer('hillshade-layer')) {
-        const hillEl = document.getElementById('toggleHillshade');
-        const vis = hillEl && hillEl.checked ? 'visible' : 'none';
-        map.setLayoutProperty('hillshade-layer', 'visibility', vis);
-      }
-      applyTerrainFromCheckbox(map);
-      // Overlay-Zustand aus UI wiederherstellen (ÖPNV, Einwohner)
-      document.querySelectorAll('.overlay-tile').forEach(function (btn) {
-        const overlay = btn.getAttribute('data-overlay');
-        const isActive = btn.classList.contains('active');
-        if (overlay && typeof window._setOverlayVisibility === 'function') {
-          window._setOverlayVisibility(overlay, isActive);
-        }
-      });
-    } catch (e) {
-      console.warn('applyMapLayerState:', e);
-    }
-  }
-
-  function applyTerrainFromCheckbox(map) {
-    if (!map || !map.getSource('terrain')) return;
-    try {
-      const terrainEl = document.getElementById('toggleTerrain');
-      if (terrainEl && terrainEl.checked) {
-        map.setTerrain({ source: 'terrain', exaggeration: 1.5 });
-      } else {
-        map.setTerrain(null);
-      }
-    } catch (e) {
-      console.warn('applyTerrainFromCheckbox:', e);
-    }
-  }
-
-  function setBasemapButtonsEnabled(enabled) {
-    document.querySelectorAll('.basemap-btn').forEach(function (btn) {
-      btn.disabled = !enabled;
-      btn.style.pointerEvents = enabled ? '' : 'none';
-      btn.style.opacity = enabled ? '' : '0.6';
-    });
-  }
-
-  window._applyMapLayerState = applyMapLayerState;
-  window._applyTerrainFromCheckbox = applyTerrainFromCheckbox;
-
-  function setBasemapSelection(mapKey) {
-    document.querySelectorAll('.basemap-btn').forEach(function (btn) {
-      btn.classList.toggle('selected', btn.getAttribute('data-map') === mapKey);
-    });
-  }
-
-  function setupThumbnails() {
-    document.querySelectorAll('.basemap-btn').forEach(function (btn) {
-      const key = btn.getAttribute('data-map');
-      if (key && THUMB_URLS[key]) {
-        btn.style.backgroundImage = "url('" + THUMB_URLS[key] + "')";
-      }
-    });
-  }
-
-  function init() {
-    const map = getMap();
-    if (!map) return;
-
-    setBasemapButtonsEnabled(true);
-    setupThumbnails();
-
-    // Basemap buttons
-    document.querySelectorAll('.basemap-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (this.disabled) return;
-        const key = this.getAttribute('data-map');
-        if (!key) return;
-
-        const isStandard = key === 'standard';
-        const isOsm = key === 'osm';
-        const isSatellite = key === 'satellite';
-
-        if (isStandard) {
-          _currentOverlay = 'none';
-          try {
-            if (map.getLayer('osm-layer')) map.setLayoutProperty('osm-layer', 'visibility', 'none');
-            if (map.getLayer('satellite-layer')) map.setLayoutProperty('satellite-layer', 'visibility', 'none');
-          } catch (e) {}
-          setBasemapSelection(key);
-        } else if (isOsm || isSatellite) {
-          _currentOverlay = isOsm ? 'osm' : (isSatellite ? 'satellite' : 'none');
-          if (typeof window._ensureBasemapOverlayLayers === 'function') {
-            window._ensureBasemapOverlayLayers();
-          }
-          function applyOverlay() {
-            try {
-              if (map.getLayer('osm-layer')) {
-                map.setLayoutProperty('osm-layer', 'visibility', isOsm ? 'visible' : 'none');
-              }
-              if (map.getLayer('satellite-layer')) {
-                map.setLayoutProperty('satellite-layer', 'visibility', isSatellite ? 'visible' : 'none');
-              }
-            } catch (e) {
-              console.warn('Basemap overlay switch:', e);
-            }
-          }
-          applyOverlay();
-          if (!map.getLayer('osm-layer') || !map.getLayer('satellite-layer')) {
-            setTimeout(applyOverlay, 150);
-          }
-          setBasemapSelection(key);
-        }
-      });
-    });
-
-    // Map settings panel open/close
-    const settingsToggle = document.getElementById('map-settings-toggle');
-    const settingsPanel = document.getElementById('map-settings-panel');
-    const settingsMenu = document.getElementById('map-settings-menu');
-    if (settingsToggle && settingsPanel && settingsMenu) {
-      settingsToggle.addEventListener('click', function (e) {
-        e.stopPropagation();
-        settingsPanel.classList.toggle('hidden');
-      });
-      document.addEventListener('click', function (e) {
-        if (!settingsMenu.contains(e.target)) {
-          settingsPanel.classList.add('hidden');
-        }
-      });
-    }
-
-    // Terrain
-    const terrainToggle = document.getElementById('toggleTerrain');
-    if (terrainToggle) {
-      terrainToggle.addEventListener('change', function () {
-        const m = getMap();
-        if (!m) return;
-        if (this.checked && m.getSource('terrain')) {
-          m.setTerrain({ source: 'terrain', exaggeration: 1.5 });
-        } else {
-          m.setTerrain(null);
-        }
-      });
-    }
-
-    // Hillshade
-    const hillshadeToggle = document.getElementById('toggleHillshade');
-    if (hillshadeToggle) {
-      hillshadeToggle.addEventListener('change', function () {
-        const m = getMap();
-        if (!m || !m.getLayer('hillshade-layer')) return;
-        m.setLayoutProperty('hillshade-layer', 'visibility', this.checked ? 'visible' : 'none');
-      });
-    }
-
-    // Overlay-Kacheln: UI-Toggle + Layer ein-/ausblenden
+  init() {
+    this._basemap = document.querySelector('.basemap-btn.selected')?.getAttribute('data-map') || 'standard';
     const einwohnerTile = document.querySelector('.overlay-tile[data-overlay="einwohner"]');
-    if (einwohnerTile && CONFIG.POPULATION_LAYER_VISIBLE) {
-      einwohnerTile.classList.add('active');
-    }
-    document.querySelectorAll('.overlay-tile').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (this.disabled) return;
-        this.classList.toggle('active');
-        const overlay = this.getAttribute('data-overlay');
-        const isActive = this.classList.contains('active');
-        if (typeof window._setOverlayVisibility === 'function') {
-          window._setOverlayVisibility(overlay, isActive);
-        }
+    if (einwohnerTile && CONFIG.POPULATION_LAYER_VISIBLE) einwohnerTile.classList.add('active');
+
+    basemapButtons().forEach((btn) => {
+      const key = btn.getAttribute('data-map');
+      if (key && THUMB_URLS[key]) btn.style.backgroundImage = `url('${THUMB_URLS[key]}')`;
+      btn.disabled = false;
+      btn.addEventListener('click', () => {
+        if (!key) return;
+        this._basemap = key;
+        basemapButtons().forEach(b => b.classList.toggle('selected', b === btn));
+        MapView.setBasemap(key);
       });
     });
 
-  }
+    $('toggleTerrain')?.addEventListener('change', (e) => MapView.setTerrain(e.target.checked));
+    $('toggleHillshade')?.addEventListener('change', (e) => MapView.setHillshade(e.target.checked));
+    overlayTiles().forEach((tile) => {
+      tile.addEventListener('click', () => {
+        if (tile.disabled) return;
+        tile.classList.toggle('active');
+        MapView.setOverlay(tile.getAttribute('data-overlay'), tile.classList.contains('active'));
+      });
+    });
 
-  function runWhenMapReady() {
-    if (getMap()) {
-      init();
-      return;
+    const toggle = $('map-settings-toggle');
+    const panel = $('map-settings-panel');
+    const menu = $('map-settings-menu');
+    if (toggle && panel && menu) {
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        panel.classList.toggle('hidden');
+      });
+      document.addEventListener('click', (e) => {
+        if (!menu.contains(e.target)) panel.classList.add('hidden');
+      });
     }
-    EventBus.on(Events.MAP_READY, function onReady() {
-      EventBus.off(Events.MAP_READY, onReady);
-      init();
+
+    EventBus.on(Events.MAP_STYLE_READY, () => this.applyToMap());
+    if (MapView.isReady()) this.applyToMap();
+  },
+
+  /** Zustand der Oberfläche auf die Karte übertragen. */
+  applyToMap() {
+    MapView.setBasemap(this._basemap);
+    MapView.setHillshade(!!$('toggleHillshade')?.checked);
+    MapView.setTerrain(!!$('toggleTerrain')?.checked);
+    overlayTiles().forEach((tile) => {
+      MapView.setOverlay(tile.getAttribute('data-overlay'), tile.classList.contains('active'));
     });
   }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', runWhenMapReady);
-  } else {
-    runWhenMapReady();
-  }
-})();
+};

@@ -1,4 +1,7 @@
 // ==== Utility-Funktionen ====
+
+const toastState = { timer: null, text: '' }; // aktuelle Meldung (#toast)
+
 export const Utils = {
   /**
    * Validiert und normalisiert eine Zahl
@@ -62,29 +65,44 @@ export const Utils = {
   },
 
   /**
-   * Erstellt eine Fehlermeldung für den Benutzer
-   * @param {string} message - Fehlermeldung
-   * @param {boolean} useAlert - true für alert(), false für console
+   * Meldung unten über der Karte (#toast). Eine neue Meldung ersetzt die alte.
+   * @param {string} message - leer = Meldung ausblenden
+   * @param {{ type?: 'info'|'error', duration?: number }} options - duration in ms, 0 = bleibt stehen
    */
-  showError(message, useAlert = false) {
-    if (useAlert) {
-      alert(message);
-    } else {
-      console.error(message);
+  showMessage(message, { type = 'info', duration = 4000 } = {}) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    clearTimeout(toastState.timer);
+    toastState.text = message || '';
+    if (!message) {
+      el.hidden = true;
+      return;
     }
+    el.textContent = message;
+    el.dataset.type = type;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    el.hidden = false;
+    if (!el.dataset.wired) {
+      el.dataset.wired = '1';
+      el.addEventListener('click', () => this.hideMessage());
+    }
+    if (duration > 0) toastState.timer = setTimeout(() => this.hideMessage(message), duration);
   },
-  
-  /**
-   * Zeigt eine Info-Nachricht für den Benutzer
-   * @param {string} message - Info-Nachricht
-   * @param {boolean} useAlert - true für alert(), false für console
-   */
-  showInfo(message, useAlert = false) {
-    if (useAlert) {
-      alert(message);
-    } else {
-      console.log(message);
-    }
+
+  /** Meldung ausblenden – mit Text nur, wenn genau diese Meldung noch steht. */
+  hideMessage(onlyIfText = null) {
+    if (onlyIfText != null && onlyIfText !== toastState.text) return;
+    this.showMessage('');
+  },
+
+  /** Fehlermeldung für den Nutzer (bleibt 8 s stehen, Klick blendet sie aus). */
+  showError(message, options = {}) {
+    this.showMessage(message, { type: 'error', duration: 8000, ...options });
+  },
+
+  /** Hinweis für den Nutzer; leer = ausblenden. */
+  showInfo(message, options = {}) {
+    this.showMessage(message, { type: 'info', ...options });
   }
 };
 

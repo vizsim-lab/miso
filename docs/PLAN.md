@@ -1,7 +1,7 @@
 # Umbauplan miso
 
 Ersetzt `doc/refactoring-empfehlungen.md`, `doc/umsetzungsphasen.md` und `docs/OPEN_TODOS.md`.
-Stand: Dezember 2026. Phase 0–3 sind umgesetzt (siehe unten), Phase 4 ist offen.
+Stand: Dezember 2026. Phase 0–4 sind umgesetzt (siehe unten).
 
 ## Leitidee
 
@@ -89,27 +89,61 @@ Synthetische Daten, Node, echter Code aus dem Repo:
   1,5 s → 0,07 s. Hauptthread vorher bis 5,8 s blockiert, jetzt keine Long Tasks.
   Startseite lädt 1,21 MB JS (327 KB gzip) statt 1,76 MB; Worker 191 KB.
 
-## Phase 4 – Rendering und State (offen, mittel)
+## Phase 4 – Rendering und State ✅
 
-- Feste Sources für Isochronen, Analyse und POIs; Farbe/Bucket als Properties; Hover über
-  `feature-state`; ein wiederverwendetes Popup; Layer per `beforeId` unter die Beschriftung.
-- Leaflet-Nachbau in `map-renderer.js` (MLLayerGroup/MLMarker/MLGeoLayer) und die sechs fast gleichen
-  „Neu zeichnen“-Varianten in `app.js` durch ein `render(state)` ersetzen. IDs statt Indizes.
-- POIs als Circle-Layer mit zoomabhängiger Größe statt DOM-Marker. Overpass mit
-  `nwr[…](around…); out center tags;` (kein Zusammensetzen von Wegen/Relationen), Timeout + Abbruch.
-- ÖPNV-Overlay: Cloudflare-Worker reicht `/{z}/{x}/{y}.png` direkt durch → `opnv://`-Protokoll entfällt.
-- Einwohner-PMTiles mit Archiv-maxzoom → MapLibre overzoomt selbst; `console.error`-Filter und
-  `jumpTo`-Trick entfallen.
-- Meldungen sichtbar machen (heute nur Konsole bzw. `alert()`).
-- `window`-Brücke zwischen `map-layer-controls.js` und `map-renderer.js` (`window._applyMapLayerState`,
-  `_applyTerrainFromCheckbox`, `_setOverlayVisibility`, `_ensureBasemapOverlayLayers`) durch Imports ersetzen.
-- `MLGeoLayer` wartet per `isStyleLoaded()`-Retry (60 ms) – viele Flächen erscheinen nacheinander;
-  entfällt mit festen Sources.
+- `map-view.js` statt Leaflet-Nachbau (`map-renderer.js`, `visualization.js`): vier feste GeoJSON-Quellen
+  (Isochronen, Analyse, POIs, Suchradius) mit acht Layern. Farbe, Deckkraft, Reihenfolge (`sortKey`)
+  und Tooltip stehen in den Feature-Properties; die Renderer bauen nur noch Features.
+  Isochronen und Analyse liegen per `beforeId` unter den Beschriftungen, POIs darüber.
+  Ein Tooltip-Popup für alle Flächen (oberste Ebene, innerster Bucket), Umrandung über `feature-state`.
+- `App.render()` zeichnet Isochronen und Startpunkte aus dem State – Einzelmodus (Schlüssel `'current'`)
+  und „Startpunkte merken“ (Schlüssel = ID) über denselben Weg. Ersetzt die sieben Varianten
+  (anhängen, ersetzen, Farbe, Sichtbarkeit, entfernen, alles neu, Einzelmodus). Liste, Bearbeiten,
+  Ziehen, Auswahl und Optimierung arbeiten mit IDs statt Indizes. Marker werden nach Schlüssel
+  abgeglichen (bleiben beim Neuzeichnen erhalten).
+- Analyse: eine Quelle, Ergebnis bleibt stehen, bis das neue da ist (kein Flackern beim Regler).
+  Cache-Schlüssel = Identität der Zeitfelder (statt Versionszähler pro Start).
+- POIs als Circle-Layer (Größe je Zoom), Klick öffnet ein Popup. Overpass: eine Abfrage
+  `nwr[…](around…); out center tags;`, 15 s pro Server, Abbruch bei neuer Suche. Treffer werden
+  gesammelt (ohne Dubletten); neu: „Gefundene Orte entfernen“ im Kontextmenü.
+- ÖPNV-Overlay: `transformRequest` hängt die pt.facilmap.org-Kachel-URL an den vorhandenen
+  Cloudflare-Proxy (`?url=`) – `opnv://`-Protokoll samt Drossel und Kachel-Cache entfällt, eine Änderung
+  am Worker war nicht nötig. Ohne eigenen Proxy (corsproxy.io) gibt es keine Drossel mehr.
+- Einwohner-PMTiles ohne eigenes `minzoom`/`maxzoom`: der Zoombereich kommt aus dem Archiv, darüber
+  vergrößert MapLibre selbst. `console.error`-Filter, `errorOnMissingTile` und `jumpTo`-Trick entfallen.
+  Geprüft mit einem Test-Archiv (z10–11) bei z14: Flächen werden gezeichnet, zwei Range-Anfragen.
+- Meldungen unten über der Karte (`#toast`) statt `alert()`/Konsole: „Isochrone wird berechnet …“
+  (erst nach 300 ms), Serverfehler mit lesbarem Text (GraphHopper-`message` statt rohem JSON),
+  POI-Ergebnisse.
+- `window`-Brücke ersetzt: `map-layer-controls.js` ruft `MapView` direkt auf und überträgt den
+  UI-Zustand einmal bei `MAP_STYLE_READY`. Kontextmenü in eigenem Modul (`ui/context-menu.js`).
+- Behoben: Klick auf einen Startpunkt legte zusätzlich einen neuen Startpunkt an und hob die Auswahl
+  wieder auf (der Klick lief zur Karte durch; in Chrome nachgestellt).
+- Grundkarten-Raster (OSM, Satellit) liegen jetzt unter Isochronen und Beschriftungen. Bei OSM werden
+  die Vektor-Beschriftungen ausgeblendet (das Raster hat eigene), beim Satellitenbild bleiben sie
+  sichtbar (vorher verdeckt).
+- Gemessen in Chrome (SwiftShader, synthetische Antworten), 5 Starts à 60 min / 12 Buckets, Hex 250 m,
+  Zeit bis die Karte fertig gezeichnet ist:
+
+  | Schritt | Phase 3 | Phase 4 |
+  |---|---|---|
+  | 5. Start dazu | 1,2 s | 0,8 s |
+  | Überlappung an | 9,4 s | 0,6 s |
+  | Zeitbudget-Regler (30 min) | 3,9 s | 0,5 s |
+  | Systemoptimal | > 20 s | 0,5 s |
+  | Einzugsgebiete | 14,3 s | 0,4 s |
+  | Start ausblenden | 10,4 s | 1,2 s |
+  | Hex-Zellgröße 500 m | 9,3 s | 0,6 s |
+  | Layer / Quellen | wachsen bis 50 / 28 | immer 14 / 10 |
+
+  Die verbleibenden Long Tasks entstehen beim Zeichnen im Software-Renderer: mit ausgeblendeten
+  Daten-Layern gibt es keine. JS: 6.210 → 4.564 Zeilen; App-Bundle 115 → 83 KB (32 → 26 KB gzip).
+- Nicht umgesetzt: Einzelmodus als Liste mit genau einem Eintrag im State (`lastIsochroneResult` bleibt);
+  gezeichnet wird trotzdem über denselben Weg.
 
 ## Später / optional
 
 - Einwohner in Reichweite pro Bucket (mit dem Zeitfeld fast gratis).
-- Overlap/Systemoptimal als Zellen zeichnen (eine Source, Farbe per Property) statt vieler Polygone – Teil von Phase 4.
 - Startpunkte in URL/localStorage (teilbar, überleben Reload).
 - GraphHopper `/spt` (Reisezeit pro Knoten) statt `/isochrone` testen – Antwortgröße vorher messen.
 - MapLibre 5 → 6 separat prüfen.

@@ -5,7 +5,7 @@
 import { CONFIG } from '../../core/config.js';
 import { EventBus, Events } from '../../shared/core/events.js';
 import { Utils } from '../../shared/core/utils.js';
-import { API } from '../../shared/domain/api.js';
+import { API, ApiError } from '../../shared/domain/api.js';
 import { ComputeClient } from './compute-client.js';
 
 function normalizePolygons(data) {
@@ -60,7 +60,7 @@ export const IsochroneService = {
   async fetchIsochrone(point, options = {}) {
     if (!Utils.assertExists(point, 'Point')) return null;
     if (!Array.isArray(point) || point.length !== 2) {
-      Utils.showError('Ungültiger Punkt', true);
+      Utils.showError('Ungültiger Punkt');
       return null;
     }
 
@@ -84,7 +84,7 @@ export const IsochroneService = {
       } else {
         const polygons = normalizePolygons(data);
         if (!polygons.length) {
-          Utils.showError('Isochrone: Keine Polygone in der Antwort.', true);
+          Utils.showError('Isochrone: Keine Polygone in der Antwort.');
           return null;
         }
         source = { kind: 'gh', polygons };
@@ -93,7 +93,7 @@ export const IsochroneService = {
       const { field, polygons } = await this.deriveGeometry(source, { time_limit: timeLimit, buckets });
       if (options.signal?.aborted) return null;
       if (!polygons.length) {
-        Utils.showError('Isochrone: Keine erreichbare Fläche.', true);
+        Utils.showError('Isochrone: Keine erreichbare Fläche.');
         return null;
       }
 
@@ -115,7 +115,7 @@ export const IsochroneService = {
       // Von einer neueren Anfrage abgelöst: kein Fehler für den Nutzer.
       if (err?.name === 'AbortError') return null;
       Utils.logError('IsochroneService.fetchIsochrone', err);
-      Utils.showError(`Isochrone-Fehler: ${err.message}`, true);
+      Utils.showError(err instanceof ApiError ? err.message : `Isochrone-Fehler: ${err.message}`);
       return null;
     } finally {
       EventBus.emit(Events.ISOCHRONE_CALCULATING, { active: false });
