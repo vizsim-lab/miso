@@ -1,7 +1,7 @@
 # Umbauplan miso
 
 Ersetzt `doc/refactoring-empfehlungen.md`, `doc/umsetzungsphasen.md` und `docs/OPEN_TODOS.md`.
-Stand: Dezember 2026. Phase 0 und 1 sind umgesetzt (siehe unten), Phase 2–4 sind offen.
+Stand: Dezember 2026. Phase 0–2 sind umgesetzt (siehe unten), Phase 3 und 4 sind offen.
 
 ## Leitidee
 
@@ -44,13 +44,24 @@ Synthetische Daten, Node, echter Code aus dem Repo:
 - „Systemoptimal (Einzugsgebiete)“ beschrieb etwas anderes, als berechnet wird (Text korrigiert).
 - ÖPNV: zu kurzer Nachweg nach schneller Fahrt; Fußweg-Bereich um den Start fehlte.
 
-## Phase 2 – Module und Build (offen, klein bis mittel)
+## Phase 2 – Module und Build ✅
 
-- Vite, ES-Module (`import`/`export`) statt globaler Objekte, Worker als Modul.
-- Abhängigkeiten über npm (MapLibre, h3-js, pmtiles, flatpickr), Lockfile committen
-  (steht aktuell in `.gitignore`).
-- ESLint (`no-undef`, `no-unused-vars`), Vitest für die Rechenfunktionen, GitHub Action für Pages.
-- Optional: Konfiguration in `config.defaults.js` + lokale Überschreibung.
+- Vite 8, ES-Module statt globaler Objekte und 27 Script-Tags; Einstieg `src/main.js`.
+  `dev-server.mjs` ersetzt durch den Vite-Dev-Server (gleicher Transitous-Proxy).
+- Abhängigkeiten über npm mit Lockfile, exakt gepinnt. MapLibre 5.18.0 → 5.24.1
+  (Sicherheits-Fix GHSA-jrc7-96c5-q579 im Attribution-Sanitizer, gleiche Hauptversion).
+- Rechnen und Zeichnen getrennt: `overlap-compute.js` (rein, läuft im Worker) und
+  `overlap-renderer.js` (Karte); `time-labels.js` für Bucket-Beschriftungen.
+- Worker als Modul-Worker, erst beim ersten Überlappungs-/Systemoptimal-Auftrag geladen. Lädt er nicht
+  oder stürzt ab, rechnet der Hauptthread und es wird kein neuer Worker versucht (vorher hingen
+  spätere Aufträge an einem toten Worker).
+- 49 `typeof X !== 'undefined'`-Prüfungen auf Module/Bibliotheken entfernt (mit Imports immer wahr).
+- ESLint (`recommended`), Vitest: 42 Tests (Rechenfunktionen, Transitous-Helfer, Hex-Raster,
+  App-Durchlauf in jsdom mit MapLibre-Stub). GitHub Actions: CI (Lint, Tests, Build) und Pages-Deploy
+  (nur in öffentlichen Repos; Pages-Quelle muss „GitHub Actions“ sein).
+- Seite lädt 1,76 MB JS (464 KB gzip) in 4 Dateien vom eigenen Host statt 2,09 MB (558 KB gzip)
+  in 27 Dateien von drei Hosts. Worker: 216 KB (68 KB gzip), nur bei Bedarf.
+- Nicht umgesetzt: `config.defaults.js` + lokale Überschreibung (weiter optional).
 
 ## Phase 3 – H3-Zeitfeld im Worker (offen, mittel, größter Gewinn)
 
@@ -61,7 +72,8 @@ Synthetische Daten, Node, echter Code aus dem Repo:
   und zu vereinigen.
 - Überlappung, Systemoptimal und echte Einzugsgebiete als Zellen-Operationen.
 - Budget-Regler in Minuten ohne neue Abfrage; „Mehr Buckets (+1)“ wird überflüssig.
-- Turf entfernen (605 KB, heute in Seite und Worker geladen). Hex-Snapping wird reine Darstellungsoption.
+- Turf entfernen. Nach Phase 2 im Bundle: 327 KB `turf-jsts` nur für den ÖPNV-Puffer (`turf.buffer`),
+  dazu `polygon-clipping` (auch im Worker). Hex-Snapping wird reine Darstellungsoption.
 - Transitous nach Schema lesen: `all[].place`, `duration` in Minuten (MOTIS-Quellcode),
   `k` = Anzahl Verbindungen. JSON-Durchsuchen, Einheiten-Heuristik und URL-Kandidatenschleife entfallen;
   `transitModes` weglassen (Default = alle).
@@ -78,6 +90,10 @@ Synthetische Daten, Node, echter Code aus dem Repo:
 - Einwohner-PMTiles mit Archiv-maxzoom → MapLibre overzoomt selbst; `console.error`-Filter und
   `jumpTo`-Trick entfallen.
 - Meldungen sichtbar machen (heute nur Konsole bzw. `alert()`).
+- `window`-Brücke zwischen `map-layer-controls.js` und `map-renderer.js` (`window._applyMapLayerState`,
+  `_applyTerrainFromCheckbox`, `_setOverlayVisibility`, `_ensureBasemapOverlayLayers`) durch Imports ersetzen.
+- `MLGeoLayer` wartet per `isStyleLoaded()`-Retry (60 ms) – viele Flächen erscheinen nacheinander;
+  entfällt mit festen Sources.
 
 ## Später / optional
 
