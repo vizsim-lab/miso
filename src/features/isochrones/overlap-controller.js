@@ -5,8 +5,7 @@
 import { CONFIG, isRememberIsochroneStarts } from '../../core/config.js';
 import { State } from '../../shared/core/state.js';
 import { Utils } from '../../shared/core/utils.js';
-import { SavedIsochronesList } from '../../ui/saved-isochrones-list.js';
-import { MapRenderer } from '../../visualization/map-renderer.js';
+import { MapView } from '../../visualization/map-view.js';
 import { ComputeClient } from './compute-client.js';
 import { IsochroneService } from './isochrone-service.js';
 import { OverlapRenderer } from './overlap-renderer.js';
@@ -16,26 +15,22 @@ const bucketsOf = (it) => Math.max(1, Number(it?.buckets) || CONFIG.ISOCHRONE_BU
 const stepSecOf = (it) => limitSecOf(it) / bucketsOf(it);
 const toMin = (sec) => Math.round(sec / 60);
 
+// Zeitfelder werden bei jeder Änderung neu erzeugt: ihre Identität ist der Cache-Schlüssel.
+const fieldIds = new WeakMap();
+let nextFieldId = 1;
+function fieldId(field) {
+  if (!fieldIds.has(field)) fieldIds.set(field, nextFieldId++);
+  return fieldIds.get(field);
+}
+
 export const OverlapController = {
-  markIsochroneGeometryChanged(app, isochroneId) {
-    if (isochroneId == null) return;
-    const cur = Number(app._savedIsochroneGeometryVersionById[isochroneId] || 0);
-    app._savedIsochroneGeometryVersionById[isochroneId] = cur + 1;
-    app._overlapComputeCache.clear();
+  /** Schlüssel der beteiligten Zeitfelder (ohne Modus/Budget) – ändert er sich, ist der Cache veraltet. */
+  _fieldsKey(includedSaved) {
+    return includedSaved.map(it => `${fieldId(it.field)}/${limitSecOf(it)}/${bucketsOf(it)}`).join(',');
   },
 
-  dropIsochroneGeometryVersion(app, isochroneId) {
-    if (isochroneId == null) return;
-    delete app._savedIsochroneGeometryVersionById[isochroneId];
-    app._overlapComputeCache.clear();
-  },
-
-  buildOverlapCacheKey(app, mode, includedSaved, budgetsSec) {
-    const parts = includedSaved.map((item, idx) => {
-      const rev = Number(app._savedIsochroneGeometryVersionById[item.id] || 0);
-      return `${item.id}:${rev}:${Math.round(budgetsSec[idx])}`;
-    });
-    return `${mode}|${parts.join('|')}`;
+  buildOverlapCacheKey(mode, includedSaved, budgetsSec) {
+    return `${mode}|${this._fieldsKey(includedSaved)}|${budgetsSec.map(Math.round).join(',')}`;
   },
 
   setOverlapCacheEntry(app, key, value) {
@@ -55,30 +50,37 @@ export const OverlapController = {
     console.info(msg);
   },
 
+  /** Features für die Analyse-Quelle der Karte. */
+  analysisFeatures(mode, results, includedSaved) {
+    if (mode === 'overlap') return OverlapRenderer.overlapFeatures(results);
+    if (mode === 'catchments') return OverlapRenderer.catchmentFeatures(results, includedSaved);
+    return OverlapRenderer.systemOptimalFeatures(results, includedSaved);
+  },
+
+  /**
+   * Analyse neu rechnen (im Worker, mit Cache) und zeichnen. Bis das Ergebnis da ist, bleibt das alte
+   * stehen; ein neuerer Aufruf macht ältere ungültig.
+   */
   async recomputeSavedOverlapIfNeeded(app) {
-    MapRenderer.clearOverlap();
-    const saved = State.getSavedIsochrones() || [];
-    const visibleSaved = saved.filter(item => item.visible !== false);
-    const mode = CONFIG.OPTIMIZATION_MODE || 'none';
-    if (visibleSaved.length < 2 || mode === 'none') return;
-    const { includedSaved, budgetsSec } = this.getOptimizationSelectionAndBudgets(visibleSaved);
     const runId = ++app._overlapRecomputeRunId;
-    if (includedSaved.length < 2 || includedSaved.some(it => !it.field)) {
-      State.setOverlapPolygonLayers([]);
+    const mode = CONFIG.OPTIMIZATION_MODE || 'none';
+    const visibleSaved = isRememberIsochroneStarts() ? (State.getSavedIsochrones() || []).filter(it => it.visible !== false) : [];
+    const { includedSaved, budgetsSec } = this.getOptimizationSelectionAndBudgets(visibleSaved);
+    if (mode === 'none' || includedSaved.length < 2 || includedSaved.some(it => !it.field)) {
+      MapView.setAnalysis([]);
       return;
     }
-    const cacheKey = this.buildOverlapCacheKey(app, mode, includedSaved, budgetsSec);
+    // Cache nur für die aktuellen Zeitfelder (Budgets und Modus wechseln, Felder nicht)
+    const fieldsKey = this._fieldsKey(includedSaved);
+    if (app._overlapCacheFieldsKey !== fieldsKey) {
+      app._overlapComputeCache.clear();
+      app._overlapCacheFieldsKey = fieldsKey;
+    }
+    const cacheKey = this.buildOverlapCacheKey(mode, includedSaved, budgetsSec);
 
     const drawIfCurrent = (results) => {
       if (runId !== app._overlapRecomputeRunId) return;
-      if (!results || !results.length) {
-        State.setOverlapPolygonLayers([]);
-        return;
-      }
-      const layers = mode === 'overlap' ? OverlapRenderer.drawOverlaps(results)
-        : mode === 'catchments' ? OverlapRenderer.drawCatchments(results, includedSaved)
-          : OverlapRenderer.drawSystemOptimalCatchments(results, includedSaved);
-      State.setOverlapPolygonLayers(layers);
+      MapView.setAnalysis(results?.length ? this.analysisFeatures(mode, results, includedSaved) : []);
     };
 
     if (app._overlapComputeCache.has(cacheKey)) {
@@ -293,16 +295,14 @@ export const OverlapController = {
         }
       });
       State.setSavedIsochrones([...savedAll]);
-      SavedIsochronesList.update();
 
       // Budgets wieder auf „alles“, damit die neue Reichweite sichtbar wird
       s.globalBudgetMin = null;
       includedSaved.forEach(it => { delete s.budgetMinByIsochroneId[it.id]; });
       State.setOptimizationSettings(s);
 
+      app.render();
       if (statusEl) statusEl.textContent = `Um ${delta} Bucket${delta > 1 ? 's' : ''} verlängert.`;
-      app._renderOptimizationAdvancedControls();
-      app._redrawAllSavedIsochrones();
     } catch (e) {
       if (statusEl) statusEl.textContent = `Fehler beim Erweitern: ${e?.message || e}`;
     } finally {
@@ -319,8 +319,7 @@ export const OverlapController = {
     if (['none', 'overlap', 'system_optimal', 'catchments'].includes(mode)) select.value = mode;
     select.addEventListener('change', () => {
       CONFIG.OPTIMIZATION_MODE = select.value;
-      if (CONFIG.OPTIMIZATION_MODE === 'none') MapRenderer.clearOverlap();
-      else app._scheduleOverlapRecompute(0);
+      app._scheduleOverlapRecompute(0); // bei „Aus“: Analyse entfernen
       app._renderOptimizationAdvancedControls();
     });
 

@@ -64,7 +64,8 @@ export const Events = {
 
   // Map Events
   MAP_CLICK: 'map:click',
-  MAP_READY: 'map:ready',
+  MAP_CONTEXTMENU: 'map:contextmenu', // { latlng, point }
+  MAP_STYLE_READY: 'map:style-ready', // Stil geladen, eigene Quellen und Ebenen angelegt
 
   // Export Events
   EXPORT_COMPLETED: 'export:completed'

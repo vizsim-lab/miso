@@ -1054,29 +1054,32 @@ html, body {
   box-shadow: 0 0 0 3px rgba(51, 136, 255, 0.5);
 }
 
-/* POI-Marker (Overpass): einheitliche Darstellung unabhängig von Emoji/Font-Rendering */
-.poi-marker-icon {
-  display: block;
-  line-height: 0;
+/* Tooltip folgt der Maus und darf sie nie abfangen */
+.maplibregl-popup.isochrone-tooltip {
+  pointer-events: none;
 }
 
-.poi-marker-icon .poi-marker-icon-inner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
+/* Meldungen über der Karte (Utils.showInfo / showError) */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 3;
+  max-width: min(90vw, 420px);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(33, 33, 33, 0.92);
+  color: #fff;
+  font: 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
 }
-
-.poi-marker-icon .poi-marker-icon-glyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.toast[hidden] {
+  display: none;
 }
-
-.poi-marker-icon .poi-marker-icon-glyph svg {
-  width: 100%;
-  height: 100%;
-  display: block;
+.toast[data-type="error"] {
+  background: #b91c1c;
 }
 
 /* ============================================

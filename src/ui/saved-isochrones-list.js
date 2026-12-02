@@ -6,11 +6,12 @@ import { IsochroneParams } from '../features/isochrones/isochrone-params.js';
 import { State } from '../shared/core/state.js';
 import { Utils } from '../shared/core/utils.js';
 import { Geocoder } from '../utils/geocoder.js';
+import { MapView } from '../visualization/map-view.js';
 
 export const SavedIsochronesList = {
   _container: null,
   _listGroup: null,
-  _editIndex: null,
+  _editId: null, // ID des Startpunkts im Bearbeiten-Dialog
   _editSelectedCoordinates: null, // [lat,lng] wenn Adresse ausgewählt
   _editLocationDebounce: null,
 
@@ -150,11 +151,15 @@ export const SavedIsochronesList = {
     });
   },
 
-  _openEditModal(index) {
-    const saved = State.getSavedIsochrones();
-    if (index < 0 || index >= saved.length) return;
-    this._editIndex = index;
-    const item = saved[index];
+  /** Bezeichnung wie in der Liste (S1, S2, …). */
+  _labelOf(id) {
+    return `S${State.getSavedIsochrones().findIndex(it => it.id === id) + 1}`;
+  },
+
+  _openEditModal(id) {
+    const item = State.getSavedIsochrone(id);
+    if (!item) return;
+    this._editId = id;
     const timeMin = item.time_limit != null ? Math.round(item.time_limit / 60) : 10;
     const buckets = item.buckets != null ? item.buckets : 5;
     const requestedProfile = item.profile || 'foot';
@@ -168,7 +173,7 @@ export const SavedIsochronesList = {
     const timeClamped = Math.max(bucketSizeMin, Math.min(120, timeRounded || bucketSizeMin));
 
     const titleEl = Utils.getElement('#edit-isochrone-modal-title');
-    if (titleEl) titleEl.textContent = 'Startpunkt S' + (index + 1) + ' bearbeiten';
+    if (titleEl) titleEl.textContent = `Startpunkt ${this._labelOf(id)} bearbeiten`;
     const bucketSizeSelect = Utils.getElement('#edit-isochrone-bucket-size');
     const timeInput = Utils.getElement('#edit-isochrone-time');
     const colorInput = Utils.getElement('#edit-isochrone-color');
@@ -214,15 +219,15 @@ export const SavedIsochronesList = {
   },
 
   _closeEditModal() {
-    this._editIndex = null;
+    this._editId = null;
     this._editSelectedCoordinates = null;
     const modal = Utils.getElement('#edit-isochrone-modal');
     if (modal) modal.style.display = 'none';
   },
 
   _onEditApply() {
-    const index = this._editIndex;
-    if (index == null) return;
+    const id = this._editId;
+    if (id == null) return;
     this._syncEditModalTimeToBucketSize();
     const timeInput = Utils.getElement('#edit-isochrone-time');
     const bucketSizeSelect = Utils.getElement('#edit-isochrone-bucket-size');
@@ -246,7 +251,7 @@ export const SavedIsochronesList = {
     this._closeEditModal();
     const cfg = { time_limit: timeMin * 60, buckets: buckets, profile: profile, color: color };
     if (selectedCoords) cfg.center = selectedCoords;
-    App._onEditSavedIsochroneConfig(Number(index), cfg);
+    App._onEditSavedIsochroneConfig(id, cfg);
   },
 
   toggle(visible) {
@@ -256,28 +261,19 @@ export const SavedIsochronesList = {
   },
 
   /**
-   * Hebt die Zeile und den zugehörigen Karten-Marker vis-à-vis hervor (oder hebt ab).
-   * @param {number} index - Index des Startpunkts
+   * Hebt die Zeile und den zugehörigen Startpunkt auf der Karte hervor (oder hebt ab).
+   * @param {number} id - ID des Startpunkts
    * @param {boolean} on - true = hervorheben, false = abheben
    */
-  highlightRow(index, on) {
-    const row = this._container ? this._container.querySelector(`.saved-isochrone-row[data-index="${index}"]`) : null;
-    if (row) {
-      row.classList.toggle('saved-isochrone-row--highlight', !!on);
-    }
-    const markers = State.getSavedIsochroneMarkers();
-    const marker = markers && markers[index];
-    if (marker && marker._icon) {
-      marker._icon.classList.toggle('isochrone-start-point-icon--highlight', !!on);
-    }
+  highlightRow(id, on) {
+    const row = this._container?.querySelector(`.saved-isochrone-row[data-id="${id}"]`);
+    if (row) row.classList.toggle('saved-isochrone-row--highlight', !!on);
+    MapView.setStartMarkerHighlight(id, on);
   },
 
   /** Entfernt Highlight von allen Listenzeilen und gespeicherten Markern (für Klick-Lock Reset). */
   clearAllHighlights() {
-    const saved = State.getSavedIsochrones();
-    if (saved && this._container) {
-      saved.forEach((_, index) => this.highlightRow(index, false));
-    }
+    (State.getSavedIsochrones() || []).forEach(item => this.highlightRow(item.id, false));
   },
 
   update() {
@@ -297,20 +293,22 @@ export const SavedIsochronesList = {
     }
 
     saved.forEach((item, index) => {
+      const id = item.id;
       const row = document.createElement('div');
       row.className = 'target-item saved-isochrone-row';
-      row.dataset.index = String(index);
+      row.dataset.id = String(id);
       row.style.display = 'flex';
       row.style.alignItems = 'center';
       row.style.justifyContent = 'space-between';
       row.style.gap = '6px';
       row.style.flexWrap = 'wrap';
-      row.addEventListener('mouseenter', () => this.highlightRow(index, true));
-      row.addEventListener('mouseleave', () => this.highlightRow(index, false));
+      row.addEventListener('mouseenter', () => this.highlightRow(id, true));
+      row.addEventListener('mouseleave', () => {
+        if (State.getSelectedIsochroneStartKey() !== id) this.highlightRow(id, false);
+      });
       row.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
-        State.setSelectedIsochroneStartKey(index);
-        App.applyIsochroneSelectionHighlight();
+        App.selectIsochroneStart(id);
       });
 
       const timeMin = item.time_limit != null ? Math.round(item.time_limit / 60) : 10;
@@ -359,7 +357,7 @@ export const SavedIsochronesList = {
       eyeBtn.style.opacity = visible ? '1' : '0.5';
       eyeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this._onToggleVisibility(index);
+        App.toggleSavedIsochroneVisibility(id);
       });
 
       const editBtn = document.createElement('button');
@@ -374,7 +372,7 @@ export const SavedIsochronesList = {
       editBtn.style.padding = '2px';
       editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this._openEditModal(index);
+        this._openEditModal(id);
       });
 
       const delBtn = document.createElement('button');
@@ -386,7 +384,7 @@ export const SavedIsochronesList = {
       delBtn.style.flexShrink = 0;
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this._onRemove(index);
+        App.removeSavedIsochrone(id);
       });
 
       btnGroup.appendChild(eyeBtn);
@@ -399,37 +397,7 @@ export const SavedIsochronesList = {
     App.applyIsochroneSelectionHighlight();
   },
 
-  _onToggleVisibility(index) {
-    const saved = State.getSavedIsochrones();
-    if (index < 0 || index >= saved.length) return;
-    saved[index].visible = saved[index].visible === false; // false → true, sonst → false
-    State.setSavedIsochrones([...saved]);
-    App._toggleSavedIsochroneVisibilityInPlace(index);
-    this.update();
-  },
-
-  _onRemove(index) {
-    const saved = State.getSavedIsochrones();
-    if (index < 0 || index >= saved.length) return;
-    const removed = saved[index];
-    const next = saved.filter((_, i) => i !== index);
-    State.setSavedIsochrones(next);
-    App._removeSavedIsochroneRenderAtIndex(index, removed);
-    this.update();
-    const exportBtn = Utils.getElement('#export-btn');
-    if (exportBtn) {
-      exportBtn.disabled = State.getSavedIsochrones().length === 0 && !State.getLastIsochroneResult();
-    }
-  },
-
   _onClearAll() {
-    State.clearSavedIsochrones();
-    App._clearSavedIsochroneRenderState();
-    App._updateNoTargetHint();
-    this.update();
-    const exportBtn = Utils.getElement('#export-btn');
-    if (exportBtn) {
-      exportBtn.disabled = true;
-    }
+    App.clearSavedIsochrones();
   }
 };

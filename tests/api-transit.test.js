@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG } from '../src/core/config.js';
-import { API } from '../src/shared/domain/api.js';
+import { API, ApiError } from '../src/shared/domain/api.js';
 
 // MOTIS one-to-all: { one, all: [{ place: { lat, lon }, duration (min), k }] }
 function motisResponse(entries) {
@@ -57,5 +57,23 @@ describe('Transitous-Abfrage', () => {
   it('gibt HTTP-Fehler mit Status weiter', async () => {
     vi.stubGlobal('fetch', async () => new Response('kaputt', { status: 500 }));
     await expect(API.fetchIsochrone([52.52, 13.4], { profile: 'transit', time_limit: 1800 })).rejects.toThrow(/Transitous-Fehler 500/);
+  });
+});
+
+describe('Fehlermeldungen für die Oberfläche', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('GraphHopper: Text aus „message“ statt rohem JSON', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ message: 'Point 0 is out of bounds' }), { status: 400 }));
+    const err = await API.fetchIsochrone([0, 0], { profile: 'bike', time_limit: 600, buckets: 2 }).catch(e => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.message).toBe('Isochrone-Fehler 400: Point 0 is out of bounds');
+  });
+
+  it('Server nicht erreichbar; Abbruch bleibt AbortError', async () => {
+    vi.stubGlobal('fetch', async () => { throw new TypeError('Failed to fetch'); });
+    await expect(API.fetchIsochrone([52.5, 13.4], { profile: 'bike' })).rejects.toThrow('Isochronen-Server nicht erreichbar (Failed to fetch).');
+    vi.stubGlobal('fetch', async () => { throw new DOMException('aborted', 'AbortError'); });
+    await expect(API.fetchIsochrone([52.5, 13.4], { profile: 'bike' })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
