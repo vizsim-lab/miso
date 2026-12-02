@@ -77,6 +77,22 @@ const OverlapController = {
     console.info(msg);
   },
 
+  /**
+   * Überlappung und Systemoptimal vergleichen Buckets über ihren Index. Das ist nur richtig,
+   * wenn alle Startpunkte dieselbe Bucket-Größe haben. Sonst gibt es einen Hinweistext zurück.
+   * @returns {string|null}
+   */
+  getMixedBucketSizeMessage(includedSaved) {
+    const stepsSec = Array.from(new Set((includedSaved || []).map(it => {
+      const timeLimit = Number(it.time_limit);
+      const buckets = Number(it.buckets);
+      return (timeLimit > 0 && buckets > 0) ? Math.round(timeLimit / buckets) : null;
+    }).filter(v => v != null))).sort((a, b) => a - b);
+    if (stepsSec.length <= 1) return null;
+    const label = stepsSec.map(sec => Math.round((sec / 60) * 10) / 10).join(' / ');
+    return `Unterschiedliche Bucket-Größen (${label} min): Überlappung und Systemoptimal brauchen bei allen Startpunkten dieselbe Bucket-Größe.`;
+  },
+
   async recomputeSavedOverlapIfNeeded(app) {
     MapRenderer.clearOverlap();
     const saved = State.getSavedIsochrones() || [];
@@ -85,6 +101,11 @@ const OverlapController = {
     if (typeof OverlapRenderer === 'undefined' || visibleSaved.length < 2 || mode === 'none') return;
     const { includedSaved, maxBucketByIndex } = app._getOptimizationSelectionAndBudgets(visibleSaved);
     const runId = ++app._overlapRecomputeRunId;
+    if (this.getMixedBucketSizeMessage(includedSaved)) {
+      // Hinweis steht im Optimierungs-Panel (renderOptimizationAdvancedControls); nichts Falsches zeichnen.
+      State.setOverlapPolygonLayers([]);
+      return;
+    }
     const cacheKey = app._buildOverlapCacheKey(mode, includedSaved, maxBucketByIndex);
 
     const drawIfCurrent = (results) => {
@@ -271,7 +292,8 @@ const OverlapController = {
 
     if (statusEl) {
       const includedCount = Array.isArray(s.includedIsochroneIds) ? s.includedIsochroneIds.length : visibleSaved.length;
-      statusEl.textContent = `Ausgewählt: ${includedCount} Startpunkte.`;
+      const mixedMsg = this.getMixedBucketSizeMessage(includedSaved);
+      statusEl.textContent = mixedMsg || `Ausgewählt: ${includedCount} Startpunkte.`;
     }
   },
 

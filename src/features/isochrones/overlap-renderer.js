@@ -84,7 +84,8 @@ const OverlapRenderer = {
         const turfFeat = this._toTurfFeature(feat);
         if (turfFeat) features.push(turfFeat);
       }
-      if (features.length < 2) continue;
+      // „Von allen erreichbar“: jeder Startpunkt muss diesen Bucket haben.
+      if (features.length < savedIsochrones.length) continue;
 
       let intersection = features[0];
       for (let i = 1; i < features.length; i++) {
