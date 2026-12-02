@@ -8,8 +8,10 @@ export const State = {
   lastTarget: null, // [lat, lng] des zuletzt gewählten Startpunkts
   currentTargetMarker: null, // Startpunkt-Marker im Einzelmodus
   isochronePolygonLayers: [], // Gezeichnete Isochronen-Layer
-  lastIsochroneResult: null, // { center, polygons, time_limit, buckets } (Einzelmodus)
-  savedIsochrones: [], // Gespeicherte Isochronen: [{ id, center, polygons, time_limit, buckets, profile }, ...]
+  // Isochrone: { center, polygons (zum Zeichnen), field (Zeitfeld, H3), source (GraphHopper-Buckets
+  // bzw. ÖPNV-Haltestellen), time_limit, buckets, profile }
+  lastIsochroneResult: null, // Einzelmodus
+  savedIsochrones: [], // „Startpunkte merken“: [{ id, color, visible, ...Isochrone }, ...]
   savedIsochroneMarkers: [], // Marker für jeden gespeicherten Startpunkt
   nextIsochroneId: 1,
   selectedIsochroneStartKey: null, // 'current' | number (Index) | null = keiner ausgewählt (Klick-Lock)
@@ -19,8 +21,8 @@ export const State = {
   optimizationSettings: {
     includedIsochroneIds: null, // null = alle sichtbaren einbeziehen
     linkBudgets: true, // ein Zeitbudget für alle
-    globalMaxBucket: null, // null = buckets-1
-    maxBucketByIsochroneId: {} // { [id]: bucketIndex }
+    globalBudgetMin: null, // Minuten; null = ganzes Zeitlimit
+    budgetMinByIsochroneId: {} // { [id]: Minuten }
   },
 
   // POIs

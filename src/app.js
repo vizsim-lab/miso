@@ -21,10 +21,6 @@ export const App = {
    * Initialisiert die Anwendung
    */
   async init() {
-    this._overlapComputeWorker = null;
-    this._overlapWorkerFailed = false;
-    this._overlapWorkerReqSeq = 1;
-    this._overlapWorkerPending = new Map();
     this._overlapComputeCache = new Map();
     this._savedIsochroneGeometryVersionById = {};
     this._overlapRecomputeRunId = 0;
@@ -116,10 +112,6 @@ export const App = {
     }
   },
 
-  _runOverlapWorkerTask(type, payload) {
-    return OverlapController.runOverlapWorkerTask(this, type, payload);
-  },
-  
   /**
    * Zeigt oder versteckt den Hinweis „Noch kein Ziel“ je nach Ziel-Status
    */
@@ -341,22 +333,6 @@ export const App = {
 
   _dropIsochroneGeometryVersion(isochroneId) {
     OverlapController.dropIsochroneGeometryVersion(this, isochroneId);
-  },
-
-  _getSavedIsochroneBatchLayerById(isochroneId) {
-    return OverlapController.getSavedIsochroneBatchLayerById(this, isochroneId);
-  },
-
-  _buildOverlapCacheKey(mode, includedSaved, maxBucketByIndex) {
-    return OverlapController.buildOverlapCacheKey(this, mode, includedSaved, maxBucketByIndex);
-  },
-
-  _setOverlapCacheEntry(key, value) {
-    OverlapController.setOverlapCacheEntry(this, key, value);
-  },
-
-  _logSystemOptimalComputePath(results, fromCache = false) {
-    OverlapController.logSystemOptimalComputePath(this, results, fromCache);
   },
 
   /**
@@ -684,24 +660,8 @@ export const App = {
     OverlapController.setupOptimizationOverlap(this);
   },
 
-  _getOptimizationSettings() {
-    return OverlapController.getOptimizationSettings();
-  },
-
-  _getOptimizationSelectionAndBudgets(visibleSaved) {
-    return OverlapController.getOptimizationSelectionAndBudgets(this, visibleSaved);
-  },
-
-  _updateOptimizationGlobalBudgetLabel(labelEl, bucketIndex, refIsochrone) {
-    OverlapController.updateOptimizationGlobalBudgetLabel(this, labelEl, bucketIndex, refIsochrone);
-  },
-
   _renderOptimizationAdvancedControls() {
     OverlapController.renderOptimizationAdvancedControls(this);
-  },
-
-  async _extendIsochroneBucketsForOverlap(statusEl, deltaBuckets = 1) {
-    return OverlapController.extendIsochroneBucketsForOverlap(this, statusEl, deltaBuckets);
   },
 
   /**
@@ -789,11 +749,12 @@ export const App = {
       });
     }
 
-    // Hex-Snapping (Detailgrad)
+    // Hex-Raster: Darstellung und Detailgrad – wirkt sofort auf alle Isochronen (ohne neue Abfrage)
     if (hexSnapCb) {
       hexSnapCb.checked = !!CONFIG.ISOCHRONE_HEX_SNAP;
       hexSnapCb.addEventListener('change', () => {
         CONFIG.ISOCHRONE_HEX_SNAP = !!hexSnapCb.checked;
+        this._rederiveIsochroneGeometry();
       });
     }
     if (hexSizeSelect) {
@@ -803,8 +764,44 @@ export const App = {
         const val = parseInt(hexSizeSelect.value, 10) || 250;
         CONFIG.ISOCHRONE_HEX_CELL_SIZE_M = [100, 250, 500, 1000].includes(val) ? val : 250;
         hexSizeSelect.value = String(CONFIG.ISOCHRONE_HEX_CELL_SIZE_M);
+        this._rederiveIsochroneGeometry();
       });
     }
+  },
+
+  /**
+   * Zeitfelder und Polygone aller Isochronen aus ihrer gespeicherten Quelle (GraphHopper-Buckets bzw.
+   * ÖPNV-Haltestellen) neu ableiten – nach Änderung von Hex-Darstellung oder Zellgröße.
+   */
+  async _rederiveIsochroneGeometry() {
+    const runId = (this._rederiveRunId || 0) + 1;
+    this._rederiveRunId = runId;
+    const saved = State.getSavedIsochrones() || [];
+    if (saved.length) {
+      const derived = await AsyncHelpers.mapWithConcurrency(saved, 2, (item) =>
+        (item.source ? IsochroneService.deriveGeometry(item.source, item) : Promise.resolve(null)));
+      if (runId !== this._rederiveRunId) return;
+      const savedNow = State.getSavedIsochrones() || [];
+      saved.forEach((item, i) => {
+        const idx = savedNow.findIndex(x => x.id === item.id);
+        // nur übernehmen, wenn der Start inzwischen nicht neu abgefragt wurde
+        if (derived[i] && idx >= 0 && savedNow[idx].source === item.source) {
+          savedNow[idx] = { ...savedNow[idx], ...derived[i] };
+        }
+      });
+      State.setSavedIsochrones([...savedNow]);
+      this._redrawAllSavedIsochrones();
+      SavedIsochronesList.update();
+      return;
+    }
+    const last = State.getLastIsochroneResult();
+    if (isRememberIsochroneStarts() || !last?.source) return;
+    const derived = await IsochroneService.deriveGeometry(last.source, last).catch(() => null);
+    if (!derived || runId !== this._rederiveRunId || State.getLastIsochroneResult() !== last) return;
+    const next = { ...last, ...derived };
+    MapRenderer.clearIsochronePolygons();
+    State.setIsochronePolygonLayers(IsochroneRenderer.drawIsochrones(next));
+    State.setLastIsochroneResult(next);
   },
 
   
@@ -907,7 +904,7 @@ export const App = {
     const savedNow = State.getSavedIsochrones() || [];
     const idx = savedNow.findIndex(it => it.id === item.id);
     if (idx < 0) return;
-    savedNow[idx] = { ...savedNow[idx], center: center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile, color };
+    savedNow[idx] = { ...savedNow[idx], ...result, center, color };
     State.setSavedIsochrones([...savedNow]);
     this._replaceSavedIsochroneRenderAtIndex(idx);
     SavedIsochronesList.update();
@@ -938,7 +935,7 @@ export const App = {
     const savedNow = State.getSavedIsochrones() || [];
     const idx = savedNow.findIndex(it => it.id === item.id);
     if (idx < 0) return;
-    savedNow[idx] = { ...savedNow[idx], center, polygons: result.polygons, time_limit: result.time_limit, buckets: result.buckets, profile: result.profile };
+    savedNow[idx] = { ...savedNow[idx], ...result, center };
     State.setSavedIsochrones([...savedNow]);
     this._replaceSavedIsochroneRenderAtIndex(idx);
     SavedIsochronesList.update();

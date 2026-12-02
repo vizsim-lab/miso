@@ -1,58 +1,22 @@
 // ==== Overlap / Optimization Controller ====
+// Überlappung und Systemoptimal rechnen auf den Zeitfeldern der Startpunkte (im Worker).
+// Zeitbudgets sind Minuten – Starts mit verschiedener Bucket-Größe lassen sich so vergleichen.
 
 import { CONFIG, isRememberIsochroneStarts } from '../../core/config.js';
 import { State } from '../../shared/core/state.js';
 import { Utils } from '../../shared/core/utils.js';
 import { SavedIsochronesList } from '../../ui/saved-isochrones-list.js';
 import { MapRenderer } from '../../visualization/map-renderer.js';
+import { ComputeClient } from './compute-client.js';
 import { IsochroneService } from './isochrone-service.js';
-import { OverlapCompute } from './overlap-compute.js';
 import { OverlapRenderer } from './overlap-renderer.js';
-import { getTimeBucketLabel } from './time-labels.js';
+
+const limitSecOf = (it) => Number(it?.time_limit) || CONFIG.ISOCHRONE_TIME_LIMIT;
+const bucketsOf = (it) => Math.max(1, Number(it?.buckets) || CONFIG.ISOCHRONE_BUCKETS || 1);
+const stepSecOf = (it) => limitSecOf(it) / bucketsOf(it);
+const toMin = (sec) => Math.round(sec / 60);
 
 export const OverlapController = {
-  initOverlapComputeWorker(app) {
-    if (app._overlapComputeWorker || app._overlapWorkerFailed) return;
-    if (typeof Worker === 'undefined') return;
-    try {
-      const worker = new Worker(new URL('../../workers/overlap-worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = (event) => {
-        const data = event?.data || {};
-        const pending = app._overlapWorkerPending.get(data.id);
-        if (!pending) return;
-        app._overlapWorkerPending.delete(data.id);
-        if (data.ok) pending.resolve(data.result);
-        else pending.reject(new Error(data.error || 'Worker error'));
-      };
-      worker.onerror = (error) => {
-        // Worker nicht ladbar oder abgestürzt: offene Aufträge abbrechen (der Aufrufer rechnet
-        // dann im Hauptthread) und keinen neuen Worker mehr starten – sonst hingen spätere
-        // Aufträge an einem toten Worker.
-        const pendings = Array.from(app._overlapWorkerPending.values());
-        app._overlapWorkerPending.clear();
-        pendings.forEach(p => p.reject(error));
-        worker.terminate();
-        app._overlapComputeWorker = null;
-        app._overlapWorkerFailed = true;
-      };
-      app._overlapComputeWorker = worker;
-    } catch (_) {
-      app._overlapComputeWorker = null;
-      app._overlapWorkerFailed = true;
-    }
-  },
-
-  runOverlapWorkerTask(app, type, payload) {
-    // Worker (und damit sein Turf/H3-Bundle) erst laden, wenn wirklich gerechnet wird.
-    this.initOverlapComputeWorker(app);
-    if (!app._overlapComputeWorker) return Promise.reject(new Error('No overlap worker'));
-    const id = app._overlapWorkerReqSeq++;
-    return new Promise((resolve, reject) => {
-      app._overlapWorkerPending.set(id, { resolve, reject });
-      app._overlapComputeWorker.postMessage({ id, type, payload });
-    });
-  },
-
   markIsochroneGeometryChanged(app, isochroneId) {
     if (isochroneId == null) return;
     const cur = Number(app._savedIsochroneGeometryVersionById[isochroneId] || 0);
@@ -66,16 +30,10 @@ export const OverlapController = {
     app._overlapComputeCache.clear();
   },
 
-  getSavedIsochroneBatchLayerById(_app, isochroneId) {
-    const layers = State.getIsochronePolygonLayers() || [];
-    return layers.find(layer => layer && layer._isIsochroneBatch === true && layer._savedIsochroneId === isochroneId) || null;
-  },
-
-  buildOverlapCacheKey(app, mode, includedSaved, maxBucketByIndex) {
+  buildOverlapCacheKey(app, mode, includedSaved, budgetsSec) {
     const parts = includedSaved.map((item, idx) => {
       const rev = Number(app._savedIsochroneGeometryVersionById[item.id] || 0);
-      const maxBucket = Array.isArray(maxBucketByIndex) ? Number(maxBucketByIndex[idx]) : -1;
-      return `${item.id}:${rev}:${maxBucket}`;
+      return `${item.id}:${rev}:${Math.round(budgetsSec[idx])}`;
     });
     return `${mode}|${parts.join('|')}`;
   },
@@ -97,36 +55,19 @@ export const OverlapController = {
     console.info(msg);
   },
 
-  /**
-   * Überlappung und Systemoptimal vergleichen Buckets über ihren Index. Das ist nur richtig,
-   * wenn alle Startpunkte dieselbe Bucket-Größe haben. Sonst gibt es einen Hinweistext zurück.
-   * @returns {string|null}
-   */
-  getMixedBucketSizeMessage(includedSaved) {
-    const stepsSec = Array.from(new Set((includedSaved || []).map(it => {
-      const timeLimit = Number(it.time_limit);
-      const buckets = Number(it.buckets);
-      return (timeLimit > 0 && buckets > 0) ? Math.round(timeLimit / buckets) : null;
-    }).filter(v => v != null))).sort((a, b) => a - b);
-    if (stepsSec.length <= 1) return null;
-    const label = stepsSec.map(sec => Math.round((sec / 60) * 10) / 10).join(' / ');
-    return `Unterschiedliche Bucket-Größen (${label} min): Überlappung und Systemoptimal brauchen bei allen Startpunkten dieselbe Bucket-Größe.`;
-  },
-
   async recomputeSavedOverlapIfNeeded(app) {
     MapRenderer.clearOverlap();
     const saved = State.getSavedIsochrones() || [];
     const visibleSaved = saved.filter(item => item.visible !== false);
     const mode = CONFIG.OPTIMIZATION_MODE || 'none';
     if (visibleSaved.length < 2 || mode === 'none') return;
-    const { includedSaved, maxBucketByIndex } = app._getOptimizationSelectionAndBudgets(visibleSaved);
+    const { includedSaved, budgetsSec } = this.getOptimizationSelectionAndBudgets(visibleSaved);
     const runId = ++app._overlapRecomputeRunId;
-    if (this.getMixedBucketSizeMessage(includedSaved)) {
-      // Hinweis steht im Optimierungs-Panel (renderOptimizationAdvancedControls); nichts Falsches zeichnen.
+    if (includedSaved.length < 2 || includedSaved.some(it => !it.field)) {
       State.setOverlapPolygonLayers([]);
       return;
     }
-    const cacheKey = app._buildOverlapCacheKey(mode, includedSaved, maxBucketByIndex);
+    const cacheKey = this.buildOverlapCacheKey(app, mode, includedSaved, budgetsSec);
 
     const drawIfCurrent = (results) => {
       if (runId !== app._overlapRecomputeRunId) return;
@@ -134,50 +75,41 @@ export const OverlapController = {
         State.setOverlapPolygonLayers([]);
         return;
       }
-      if (mode === 'overlap') {
-        const overlapLayers = OverlapRenderer.drawOverlaps(results);
-        State.setOverlapPolygonLayers(overlapLayers);
-        return;
-      }
-      const overlapLayers = OverlapRenderer.drawSystemOptimalCatchments(results, includedSaved);
-      State.setOverlapPolygonLayers(overlapLayers);
+      const layers = mode === 'overlap' ? OverlapRenderer.drawOverlaps(results)
+        : mode === 'catchments' ? OverlapRenderer.drawCatchments(results, includedSaved)
+          : OverlapRenderer.drawSystemOptimalCatchments(results, includedSaved);
+      State.setOverlapPolygonLayers(layers);
     };
 
     if (app._overlapComputeCache.has(cacheKey)) {
-      if (mode === 'system_optimal') {
-        app._logSystemOptimalComputePath(app._overlapComputeCache.get(cacheKey), true);
-      }
-      drawIfCurrent(app._overlapComputeCache.get(cacheKey));
+      const cached = app._overlapComputeCache.get(cacheKey);
+      if (mode === 'system_optimal') this.logSystemOptimalComputePath(app, cached, true);
+      drawIfCurrent(cached);
       return;
     }
 
-    if (mode === 'overlap') {
-      if (includedSaved.length >= 2) {
-        let overlapResults;
-        try {
-          overlapResults = await app._runOverlapWorkerTask('overlap', { savedIsochrones: includedSaved });
-        } catch (_) {
-          overlapResults = OverlapCompute.computeOverlapPerBucket(includedSaved);
-        }
-        app._setOverlapCacheEntry(cacheKey, overlapResults || []);
-        drawIfCurrent(overlapResults);
-      }
-      return;
-    }
-    if (mode === 'system_optimal' && includedSaved.length >= 2) {
-      let catchmentResults;
-      try {
-        catchmentResults = await app._runOverlapWorkerTask('system_optimal', {
-          savedIsochrones: includedSaved,
-          maxBucketByIndex
+    const fields = includedSaved.map(it => it.field);
+    let results = [];
+    try {
+      if (mode === 'overlap') {
+        results = await ComputeClient.run('overlap', { fields, budgetsSec, stepSec: Math.min(...includedSaved.map(stepSecOf)) });
+      } else if (mode === 'catchments') {
+        results = await ComputeClient.run('catchments', { fields, budgetsSec });
+      } else {
+        results = await ComputeClient.run('systemOptimal', {
+          fields,
+          budgetsSec,
+          stepsSec: includedSaved.map(stepSecOf),
+          timeLimits: includedSaved.map(limitSecOf),
+          bucketCounts: includedSaved.map(bucketsOf)
         });
-      } catch (_) {
-        catchmentResults = OverlapCompute.computeSystemOptimalCatchments(includedSaved, { maxBucketByIndex });
       }
-      app._setOverlapCacheEntry(cacheKey, catchmentResults || []);
-      app._logSystemOptimalComputePath(catchmentResults, false);
-      drawIfCurrent(catchmentResults);
+    } catch (err) {
+      console.warn('Overlap recompute failed', err);
     }
+    this.setOverlapCacheEntry(app, cacheKey, results || []);
+    if (mode === 'system_optimal') this.logSystemOptimalComputePath(app, results, false);
+    drawIfCurrent(results);
   },
 
   scheduleOverlapRecompute(app, delayMs = 120) {
@@ -191,33 +123,48 @@ export const OverlapController = {
   getOptimizationSettings() {
     const cur = State.getOptimizationSettings && State.getOptimizationSettings();
     if (cur && typeof cur === 'object') {
-      cur.maxBucketByIsochroneId = cur.maxBucketByIsochroneId || {};
+      cur.budgetMinByIsochroneId = cur.budgetMinByIsochroneId || {};
       return cur;
     }
-    return { includedIsochroneIds: null, linkBudgets: true, globalMaxBucket: null, maxBucketByIsochroneId: {} };
+    return { includedIsochroneIds: null, linkBudgets: true, globalBudgetMin: null, budgetMinByIsochroneId: {} };
   },
 
-  getOptimizationSelectionAndBudgets(app, visibleSaved) {
-    const s = app._getOptimizationSettings();
+  _includedSaved(s, visibleSaved) {
     const includedIds = Array.isArray(s.includedIsochroneIds) ? new Set(s.includedIsochroneIds) : null;
-    const includedSaved = includedIds ? visibleSaved.filter(it => includedIds.has(it.id)) : visibleSaved;
-    const buckets = Math.min(...includedSaved.map(it => it.buckets ?? Infinity));
-    const maxBucketDefault = Math.max(0, buckets - 1);
-    const global = (s.globalMaxBucket == null) ? maxBucketDefault : Math.max(0, Math.min(maxBucketDefault, s.globalMaxBucket));
-    const maxBucketByIndex = includedSaved.map(it => {
-      const per = s.maxBucketByIsochroneId?.[it.id];
-      const v = s.linkBudgets ? global : (per == null ? global : per);
-      return Math.max(0, Math.min(maxBucketDefault, v));
-    });
-    return { includedSaved, maxBucketByIndex };
+    return includedIds ? visibleSaved.filter(it => includedIds.has(it.id)) : visibleSaved;
   },
 
-  updateOptimizationGlobalBudgetLabel(_app, labelEl, bucketIndex, refIsochrone) {
+  /** Regler-Bereich in Minuten: kleinste Bucket-Größe bis größtes Zeitlimit der ausgewählten Starts. */
+  _globalBudgetRange(includedSaved) {
+    const items = includedSaved.length ? includedSaved : [{}];
+    const stepMin = Math.max(1, Math.min(...items.map(it => toMin(stepSecOf(it)))));
+    const maxMin = Math.max(stepMin, ...items.map(it => toMin(limitSecOf(it))));
+    return { stepMin, maxMin };
+  },
+
+  _clampGlobalBudget(s, range) {
+    const v = s.globalBudgetMin == null ? range.maxMin : Number(s.globalBudgetMin);
+    return Math.max(range.stepMin, Math.min(range.maxMin, Number.isFinite(v) ? v : range.maxMin));
+  },
+
+  /** Budget eines Starts in Minuten (gekoppelt = globaler Wert), höchstens sein Zeitlimit. */
+  _budgetMinFor(s, it, globalMin) {
+    const per = s.budgetMinByIsochroneId?.[it.id];
+    const v = s.linkBudgets || per == null ? globalMin : Number(per);
+    return Math.max(toMin(stepSecOf(it)), Math.min(toMin(limitSecOf(it)), v));
+  },
+
+  getOptimizationSelectionAndBudgets(visibleSaved) {
+    const s = this.getOptimizationSettings();
+    const includedSaved = this._includedSaved(s, visibleSaved);
+    const globalMin = this._clampGlobalBudget(s, this._globalBudgetRange(includedSaved));
+    const budgetsSec = includedSaved.map(it => Math.min(limitSecOf(it), this._budgetMinFor(s, it, globalMin) * 60));
+    return { includedSaved, budgetsSec };
+  },
+
+  updateOptimizationGlobalBudgetLabel(labelEl, minutes) {
     if (!labelEl) return;
-    const timeLimit = refIsochrone?.time_limit != null ? refIsochrone.time_limit : CONFIG.ISOCHRONE_TIME_LIMIT;
-    const buckets = refIsochrone?.buckets != null ? refIsochrone.buckets : CONFIG.ISOCHRONE_BUCKETS;
-    const lbl = getTimeBucketLabel(bucketIndex, timeLimit, buckets);
-    labelEl.textContent = `Max. Zeit: ${lbl}`;
+    labelEl.textContent = `Max. Zeit: ${minutes} min`;
   },
 
   renderOptimizationAdvancedControls(app) {
@@ -236,41 +183,41 @@ export const OverlapController = {
     advanced.style.display = show ? 'block' : 'none';
     if (!show) return;
 
-    const s = app._getOptimizationSettings();
+    const s = this.getOptimizationSettings();
     const includedIds = Array.isArray(s.includedIsochroneIds) ? new Set(s.includedIsochroneIds) : null;
-    const includedSaved = includedIds ? visibleSaved.filter(it => includedIds.has(it.id)) : visibleSaved;
-    const first = includedSaved[0] || visibleSaved[0] || {};
-    const buckets = Math.min(...includedSaved.map(it => it.buckets ?? Infinity));
-    const maxBucketDefault = Math.max(0, buckets - 1);
-    if (s.globalMaxBucket == null) s.globalMaxBucket = maxBucketDefault;
-    s.globalMaxBucket = Math.max(0, Math.min(maxBucketDefault, s.globalMaxBucket));
+    const includedSaved = this._includedSaved(s, visibleSaved);
+    const range = this._globalBudgetRange(includedSaved);
+    const globalMin = this._clampGlobalBudget(s, range);
     if (cbLink) cbLink.checked = !!s.linkBudgets;
 
     if (globalRange) {
-      globalRange.min = '0';
-      globalRange.max = String(maxBucketDefault);
-      globalRange.step = '1';
-      globalRange.value = String(s.globalMaxBucket);
+      globalRange.min = String(range.stepMin);
+      globalRange.max = String(range.maxMin);
+      globalRange.step = String(range.stepMin);
+      globalRange.value = String(globalMin);
     }
-    app._updateOptimizationGlobalBudgetLabel(globalLabel, s.globalMaxBucket, first);
+    this.updateOptimizationGlobalBudgetLabel(globalLabel, globalMin);
 
-    const rows = visibleSaved.map((it, idx) => {
+    const allSaved = State.getSavedIsochrones() || [];
+    // Bei Einzugsgebieten zeigt das Farbfeld die Farbe auf der Karte (ggf. Palette)
+    const catchmentColors = mode === 'catchments' ? OverlapRenderer.catchmentColors(includedSaved) : null;
+    const rows = visibleSaved.map((it) => {
       const included = includedIds ? includedIds.has(it.id) : true;
-      const per = s.maxBucketByIsochroneId?.[it.id];
-      const bucketVal = s.linkBudgets ? s.globalMaxBucket : (per == null ? s.globalMaxBucket : per);
-      const clamped = Math.max(0, Math.min(maxBucketDefault, bucketVal));
-      const timeLbl = getTimeBucketLabel(clamped, it.time_limit ?? CONFIG.ISOCHRONE_TIME_LIMIT, it.buckets ?? CONFIG.ISOCHRONE_BUCKETS);
-      const color = it.color || CONFIG.DEFAULT_ISOCHRONE_COLOR;
+      const name = `S${allSaved.findIndex(x => x.id === it.id) + 1}`;
+      const includedIdx = includedSaved.indexOf(it);
+      const value = this._budgetMinFor(s, it, globalMin);
+      const stepMin = Math.max(1, toMin(stepSecOf(it)));
+      const color = (catchmentColors && includedIdx >= 0 ? catchmentColors[includedIdx] : null) || it.color || CONFIG.DEFAULT_ISOCHRONE_COLOR;
       return `
         <div class="config-group" style="margin-top: 8px; padding: 8px; border: 1px solid #eee; border-radius: 6px;">
           <div style="display:flex; align-items:center; gap:8px;">
             <input type="checkbox" data-opt-include="1" data-iso-id="${it.id}" ${included ? 'checked' : ''} style="width:auto; margin:0;" />
             <span style="display:inline-block; width:10px; height:10px; border-radius: 2px; background:${color}; border:1px solid rgba(0,0,0,0.15);"></span>
-            <div style="flex:1; font-size: 12px; font-weight: 600; color:#333;">Start ${idx + 1}</div>
-            <div style="font-size: 11px; color:#666;" data-opt-time-label="${it.id}">${timeLbl}</div>
+            <div style="flex:1; font-size: 12px; font-weight: 600; color:#333;">${name}</div>
+            <div style="font-size: 11px; color:#666;" data-opt-time-label="${it.id}">bis ${value} min</div>
           </div>
           <div style="margin-top: 6px; opacity:${included ? 1 : 0.45};">
-            <input type="range" data-opt-budget="1" data-iso-id="${it.id}" min="0" max="${maxBucketDefault}" step="1" value="${clamped}" ${s.linkBudgets ? 'disabled' : ''}/>
+            <input type="range" data-opt-budget="1" data-iso-id="${it.id}" min="${stepMin}" max="${toMin(limitSecOf(it))}" step="${stepMin}" value="${value}" ${s.linkBudgets ? 'disabled' : ''}/>
           </div>
         </div>
       `;
@@ -285,6 +232,7 @@ export const OverlapController = {
         else set.delete(isoId);
         s.includedIsochroneIds = Array.from(set);
         State.setOptimizationSettings(s);
+        app._renderOptimizationAdvancedControls();
         app._scheduleOverlapRecompute(0);
       });
     });
@@ -292,12 +240,10 @@ export const OverlapController = {
       el.addEventListener('input', () => {
         const isoId = parseInt(el.getAttribute('data-iso-id'), 10);
         const v = parseInt(el.value, 10) || 0;
-        s.maxBucketByIsochroneId[isoId] = v;
+        s.budgetMinByIsochroneId[isoId] = v;
         State.setOptimizationSettings(s);
-        const it = visibleSaved.find(x => x.id === isoId);
-        const lbl = getTimeBucketLabel(v, it?.time_limit ?? CONFIG.ISOCHRONE_TIME_LIMIT, it?.buckets ?? CONFIG.ISOCHRONE_BUCKETS);
         const labelEl = startsContainer.querySelector(`[data-opt-time-label="${isoId}"]`);
-        if (labelEl) labelEl.textContent = lbl;
+        if (labelEl) labelEl.textContent = `bis ${v} min`;
       });
       el.addEventListener('change', () => {
         app._scheduleOverlapRecompute(0);
@@ -305,43 +251,31 @@ export const OverlapController = {
     });
 
     if (statusEl) {
-      const includedCount = Array.isArray(s.includedIsochroneIds) ? s.includedIsochroneIds.length : visibleSaved.length;
-      const mixedMsg = this.getMixedBucketSizeMessage(includedSaved);
-      statusEl.textContent = mixedMsg || `Ausgewählt: ${includedCount} Startpunkte.`;
+      statusEl.textContent = `Ausgewählt: ${includedSaved.length} Startpunkte.`;
     }
   },
 
+  /** Alle ausgewählten Starts um einen Bucket (ihrer eigenen Größe) verlängern und neu abfragen. */
   async extendIsochroneBucketsForOverlap(app, statusEl, deltaBuckets = 1) {
     if (app._optimizationExtendingBuckets) return;
     app._optimizationExtendingBuckets = true;
     try {
       const visibleSaved = (State.getSavedIsochrones() || []).filter(it => it.visible !== false);
-      if (visibleSaved.length < 2) {
-        if (statusEl) statusEl.textContent = 'Zu wenige Startpunkte.';
-        return;
-      }
-      const s = app._getOptimizationSettings();
-      const includedIds = Array.isArray(s.includedIsochroneIds) ? new Set(s.includedIsochroneIds) : null;
-      const includedSaved = includedIds ? visibleSaved.filter(it => includedIds.has(it.id)) : visibleSaved;
+      const s = this.getOptimizationSettings();
+      const includedSaved = this._includedSaved(s, visibleSaved);
       if (includedSaved.length < 2) {
         if (statusEl) statusEl.textContent = 'Zu wenige ausgewählte Startpunkte.';
         return;
       }
 
-      const currentMaxBuckets = Math.max(...includedSaved.map(it => it.buckets ?? 0));
-      const targetBuckets = Math.min(60, Math.max(1, currentMaxBuckets + Math.max(1, deltaBuckets)));
-      const first = includedSaved[0];
-      const stepSec = Math.round((first.time_limit ?? CONFIG.ISOCHRONE_TIME_LIMIT) / Math.max(1, (first.buckets ?? CONFIG.ISOCHRONE_BUCKETS)));
-      const targetTimeLimit = targetBuckets * (stepSec || (CONFIG.ISOCHRONE_BUCKET_SIZE_MIN * 60));
-
-      if (statusEl) statusEl.textContent = `Berechne Isochronen neu… (${targetBuckets} Buckets)`;
-
-      const savedAll = State.getSavedIsochrones() || [];
+      if (statusEl) statusEl.textContent = 'Berechne Isochronen neu…';
+      const delta = Math.max(1, deltaBuckets);
       const fetched = await app._mapWithConcurrency(includedSaved, 3, async (it) => {
+        const buckets = Math.min(60, bucketsOf(it) + delta);
         try {
           return await IsochroneService.fetchIsochrone(it.center, {
-            time_limit: targetTimeLimit,
-            buckets: targetBuckets,
+            time_limit: Math.round(stepSecOf(it) * buckets),
+            buckets,
             profile: it.profile ?? CONFIG.PROFILE,
             silent: true
           });
@@ -349,6 +283,7 @@ export const OverlapController = {
           return null;
         }
       });
+      const savedAll = State.getSavedIsochrones() || [];
       includedSaved.forEach((it, i) => {
         const result = fetched[i];
         if (!result) return;
@@ -360,12 +295,12 @@ export const OverlapController = {
       State.setSavedIsochrones([...savedAll]);
       SavedIsochronesList.update();
 
-      const newMaxBucket = targetBuckets - 1;
-      if (s.globalMaxBucket == null || s.globalMaxBucket < newMaxBucket) s.globalMaxBucket = newMaxBucket;
-      includedSaved.forEach(it => { s.maxBucketByIsochroneId[it.id] = Math.max(s.maxBucketByIsochroneId[it.id] ?? 0, newMaxBucket); });
+      // Budgets wieder auf „alles“, damit die neue Reichweite sichtbar wird
+      s.globalBudgetMin = null;
+      includedSaved.forEach(it => { delete s.budgetMinByIsochroneId[it.id]; });
       State.setOptimizationSettings(s);
 
-      if (statusEl) statusEl.textContent = `Erweitert auf ${targetBuckets} Buckets.`;
+      if (statusEl) statusEl.textContent = `Um ${delta} Bucket${delta > 1 ? 's' : ''} verlängert.`;
       app._renderOptimizationAdvancedControls();
       app._redrawAllSavedIsochrones();
     } catch (e) {
@@ -375,14 +310,13 @@ export const OverlapController = {
     }
   },
 
-
   setupOptimizationOverlap(app) {
     const group = Utils.getElement('#optimization-overlap-group');
     const select = Utils.getElement('#config-optimization-mode');
     if (!select) return;
     if (group) group.style.display = isRememberIsochroneStarts() ? 'block' : 'none';
     const mode = CONFIG.OPTIMIZATION_MODE || 'none';
-    if (['none', 'overlap', 'system_optimal'].includes(mode)) select.value = mode;
+    if (['none', 'overlap', 'system_optimal', 'catchments'].includes(mode)) select.value = mode;
     select.addEventListener('change', () => {
       CONFIG.OPTIMIZATION_MODE = select.value;
       if (CONFIG.OPTIMIZATION_MODE === 'none') MapRenderer.clearOverlap();
@@ -399,7 +333,7 @@ export const OverlapController = {
 
     if (cbLink) {
       cbLink.addEventListener('change', () => {
-        const s = app._getOptimizationSettings();
+        const s = this.getOptimizationSettings();
         s.linkBudgets = !!cbLink.checked;
         State.setOptimizationSettings(s);
         app._renderOptimizationAdvancedControls();
@@ -408,14 +342,13 @@ export const OverlapController = {
     }
     if (globalRange) {
       globalRange.addEventListener('input', () => {
-        const s = app._getOptimizationSettings();
-        s.globalMaxBucket = parseInt(globalRange.value, 10) || 0;
-        if (s.linkBudgets) {
-          const vis = (State.getSavedIsochrones() || []).filter(it => it.visible !== false);
-          vis.forEach(it => { s.maxBucketByIsochroneId[it.id] = s.globalMaxBucket; });
-        }
+        const s = this.getOptimizationSettings();
+        const v = parseInt(globalRange.value, 10);
+        // Ganz rechts = „alles“ (bleibt so, wenn Starts mit längerem Zeitlimit dazukommen)
+        s.globalBudgetMin = (Number.isFinite(v) && v < Number(globalRange.max)) ? v : null;
+        if (s.linkBudgets) s.budgetMinByIsochroneId = {};
         State.setOptimizationSettings(s);
-        app._updateOptimizationGlobalBudgetLabel(globalLabel, s.globalMaxBucket, (State.getSavedIsochrones() || [])[0]);
+        this.updateOptimizationGlobalBudgetLabel(globalLabel, Number.isFinite(v) ? v : Number(globalRange.max));
         app._renderOptimizationAdvancedControls();
         if ((CONFIG.OPTIMIZATION_MODE || 'none') !== 'none') app._scheduleOverlapRecompute(120);
       });
@@ -428,8 +361,8 @@ export const OverlapController = {
         State.setOptimizationSettings({
           includedIsochroneIds: null,
           linkBudgets: true,
-          globalMaxBucket: null,
-          maxBucketByIsochroneId: {}
+          globalBudgetMin: null,
+          budgetMinByIsochroneId: {}
         });
         app._renderOptimizationAdvancedControls();
         app._scheduleOverlapRecompute(0);
@@ -437,10 +370,9 @@ export const OverlapController = {
     }
     if (btnAddBuckets) {
       btnAddBuckets.addEventListener('click', () => {
-        app._extendIsochroneBucketsForOverlap(statusEl, 1);
+        this.extendIsochroneBucketsForOverlap(app, statusEl, 1);
       });
     }
     app._renderOptimizationAdvancedControls();
   }
 };
-

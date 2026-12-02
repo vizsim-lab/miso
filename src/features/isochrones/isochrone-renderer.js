@@ -2,8 +2,8 @@
 // Einfarbig (optional pro Startpunkt): innen kräftig, nach außen abnehmende Intensität
 
 import maplibregl from 'maplibre-gl';
-import * as turf from '@turf/turf';
 import { CONFIG } from '../../core/config.js';
+import { geometryAreaM2 } from '../../shared/core/geo.js';
 import { State } from '../../shared/core/state.js';
 import { MapRenderer } from '../../visualization/map-renderer.js';
 import { getTimeBucketLabel } from './time-labels.js';
@@ -119,33 +119,7 @@ export const IsochroneRenderer = {
   },
 
   _estimateGeometryArea(geom) {
-    if (!geom) return 0;
-    try {
-      return turf.area({ type: 'Feature', geometry: geom, properties: {} }) || 0;
-    } catch (_) {
-      // Fallback unten: grobe Bounding-Box-Fläche
-    }
-    const flatten = (coordinates) => {
-      const out = [];
-      const walk = (arr) => {
-        if (!Array.isArray(arr)) return;
-        if (arr.length >= 2 && typeof arr[0] === 'number' && typeof arr[1] === 'number') {
-          out.push(arr);
-          return;
-        }
-        arr.forEach(walk);
-      };
-      walk(coordinates);
-      return out;
-    };
-    const pts = flatten(geom.coordinates || []);
-    if (!pts.length) return 0;
-    let minX = pts[0][0], maxX = pts[0][0], minY = pts[0][1], maxY = pts[0][1];
-    pts.forEach(([x, y]) => {
-      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    });
-    return Math.max(0, (maxX - minX) * (maxY - minY));
+    return geom ? geometryAreaM2(geom) : 0;
   },
   // Reine Funktion in time-labels.js (auch im Worker nutzbar)
   getTimeBucketLabel,

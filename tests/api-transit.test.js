@@ -1,63 +1,61 @@
 // @vitest-environment jsdom
-import * as turf from '@turf/turf';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONFIG } from '../src/core/config.js';
 import { API } from '../src/shared/domain/api.js';
 
-// MOTIS one-to-all: { all: [{ place: { lat, lon }, duration (min), k }] }
+// MOTIS one-to-all: { one, all: [{ place: { lat, lon }, duration (min), k }] }
 function motisResponse(entries) {
-  return { one: { lat: 52.52, lon: 13.4 }, all: entries.map(([lat, lon, duration, k], i) => ({ place: { lat, lon, name: `S${i}` }, duration, k })) };
+  return { one: { lat: 52.52, lon: 13.4 }, all: entries.map(([lat, lon, duration, k]) => ({ place: { lat, lon, name: 'S' }, duration, k })) };
 }
 
-describe('Transitous-Antwort lesen', () => {
-  it('liest Koordinaten, Dauer und k und behält bei Dubletten die kürzeste Zeit', () => {
-    const entries = Array.from({ length: 12 }, (_, i) => [52.5 + i * 0.001, 13.4, 5 + i, i % 3]);
-    entries.push([52.5, 13.4, 3, 1]); // Dublette von Eintrag 0, schneller
-    const pts = API._extractTransitousReachedPoints(motisResponse(entries));
-    expect(pts).toHaveLength(12);
-    const first = pts.find(p => p.coord[1] === 52.5);
-    expect(first).toEqual({ coord: [13.4, 52.5], tSec: 3, k: 1 });
+describe('Transitous-Antwort nach Schema lesen', () => {
+  it('Start zuerst, dann Haltestellen mit Dauer in Sekunden und k', () => {
+    const sources = API._transitSourcesFromResponse(motisResponse([[52.5, 13.41, 7, 1], [52.51, 13.42, 3, 0]]), [52.52, 13.4]);
+    expect(sources).toEqual([
+      { lat: 52.52, lng: 13.4, tSec: 0, k: 0 },
+      { lat: 52.5, lng: 13.41, tSec: 420, k: 1 },
+      { lat: 52.51, lng: 13.42, tSec: 180, k: 0 }
+    ]);
   });
 
-  it('erkennt Minuten automatisch und rechnet in Sekunden um', () => {
-    const pts = [{ coord: [13.4, 52.5], tSec: 12, k: 1 }, { coord: [13.41, 52.5], tSec: 28, k: 2 }];
-    const out = API._normalizeTransitousDurations(pts, { timeLimitSec: 1800, maxTravelTimeMin: 30 });
-    expect(out.map(p => p.tSec)).toEqual([720, 1680]);
+  it('überspringt unvollständige Einträge', () => {
+    const json = { all: [{ place: { lat: 52.5 }, duration: 5, k: 1 }, { duration: 5 }, { place: { lat: 52.5, lon: 13.4 }, k: 1 }] };
+    expect(API._transitSourcesFromResponse(json, [52.52, 13.4])).toHaveLength(1);
   });
 
-  it('lässt Sekundenwerte unverändert', () => {
-    const pts = [{ coord: [13.4, 52.5], tSec: 720, k: 1 }, { coord: [13.41, 52.5], tSec: 1680, k: 2 }];
-    expect(API._normalizeTransitousDurations(pts, { timeLimitSec: 1800, maxTravelTimeMin: 30 })).toBe(pts);
+  it('ohne k: über 15 min Fahrt angenommen, sonst Fußweg', () => {
+    const json = { all: [{ place: { lat: 52.5, lon: 13.4 }, duration: 20 }, { place: { lat: 52.5, lon: 13.41 }, duration: 10 }] };
+    expect(API._transitSourcesFromResponse(json, [52.52, 13.4]).slice(1).map(s => s.k)).toEqual([1, 0]);
   });
 });
 
-describe('ÖPNV-Bucket-Polygone', () => {
-  const opts = { timeLimit: 1800, buckets: 1 };
-  const areaOf = (features) => features.reduce((s, f) => s + turf.area(f), 0);
+describe('Transitous-Abfrage', () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('begrenzt den Fußweg nach einer ÖPNV-Fahrt auf 15 min, ohne Fahrt auf 15 min ab Start', () => {
-    // dieselbe Haltestelle nach 10 min: einmal zu Fuß erreicht (k = 0), einmal per Bahn (k = 1)
-    const walked = API._buildTransitousBucketPolygons([{ coord: [13.4, 52.5], tSec: 600, k: 0 }], opts);
-    const rode = API._buildTransitousBucketPolygons([{ coord: [13.4, 52.5], tSec: 600, k: 1 }], opts);
-    // Restzeit: zu Fuß 900 − 600 = 300 s (420 m), nach Fahrt min(1200, 900) = 900 s (1260 m) → Faktor ≈ 9
-    expect(areaOf(rode) / areaOf(walked)).toBeGreaterThan(7);
-    expect(areaOf(rode) / areaOf(walked)).toBeLessThan(10);
+  it('fragt nur die konfigurierte URL ab, ohne transitModes', async () => {
+    const urls = [];
+    vi.stubGlobal('fetch', async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify(motisResponse([[52.5, 13.41, 7, 1]])), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const res = await API.fetchIsochrone([52.52, 13.4], { profile: 'transit', time_limit: 1800, buckets: 6 });
+    expect(res.transitSources).toHaveLength(2);
+    expect(urls).toHaveLength(1);
+    const u = new URL(urls[0]);
+    expect(`${u.origin}${u.pathname}`).toBe(CONFIG.TRANSITOUS_ONE_TO_ALL_URL);
+    expect(u.searchParams.get('one')).toBe('52.52,13.4');
+    expect(u.searchParams.get('maxTravelTime')).toBe('30');
+    expect(u.searchParams.get('maxPreTransitTime')).toBe('900');
+    expect(u.searchParams.has('transitModes')).toBe(false);
   });
 
-  it('nimmt den Startpunkt selbst als Fußweg-Quelle dazu', () => {
-    const res = API._buildTransitousBucketPolygons([], { ...opts, origin: [52.52, 13.4] });
-    expect(res).toHaveLength(1);
-    // 900 s × 1,4 m/s = 1260 m Radius (Puffer als Achteck-Näherung etwas kleiner als der Kreis)
-    const circle = Math.PI * 1260 * 1260;
-    expect(areaOf(res) / circle).toBeGreaterThan(0.85);
-    expect(areaOf(res) / circle).toBeLessThanOrEqual(1.01);
+  it('meldet, wenn keine Haltestelle erreichbar ist', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ one: {}, all: [] }), { status: 200 }));
+    await expect(API.fetchIsochrone([52.52, 13.4], { profile: 'transit', time_limit: 1800 })).rejects.toThrow(/Keine Haltestelle/);
   });
 
-  it('liefert kumulative Buckets', () => {
-    const pts = [{ coord: [13.4, 52.5], tSec: 300, k: 1 }, { coord: [13.45, 52.5], tSec: 1500, k: 2 }];
-    const res = API._buildTransitousBucketPolygons(pts, { timeLimit: 1800, buckets: 3, origin: [52.5, 13.4] });
-    expect(res.map(f => f.properties.bucket)).toEqual([0, 1, 2]);
-    const areas = res.map(f => turf.area(f));
-    expect(areas[1]).toBeGreaterThan(areas[0]);
-    expect(areas[2]).toBeGreaterThan(areas[1]);
+  it('gibt HTTP-Fehler mit Status weiter', async () => {
+    vi.stubGlobal('fetch', async () => new Response('kaputt', { status: 500 }));
+    await expect(API.fetchIsochrone([52.52, 13.4], { profile: 'transit', time_limit: 1800 })).rejects.toThrow(/Transitous-Fehler 500/);
   });
 });

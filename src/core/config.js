@@ -10,12 +10,9 @@ export const CONFIG = {
   ],
   GH_ISOCHRONE_URL: "https://ghroute.vizsim.de/isochrone",
   TRANSITOUS_ONE_TO_ALL_URL: "https://api.transitous.org/api/v1/one-to-all",
-  TRANSITOUS_WALK_SPEED_MPS: 1.4, // Restzeit -> Fußweg-Puffer (m/s)
-  TRANSITOUS_MAX_PRE_POST_WALK_SEC: 900, // Vor-/Nachweg max. 15 Min. (Sekunden); muss mit API-Param maxPreTransitTime/maxPostTransitTime übereinstimmen
+  TRANSITOUS_WALK_SPEED_MPS: 1.4, // Gehgeschwindigkeit für den Fußweg ab Haltestelle (m/s)
+  TRANSITOUS_MAX_PRE_POST_WALK_SEC: 900, // Fußweg vor/nach der Fahrt max. 15 Min. (Sekunden); geht auch als maxPreTransitTime an Transitous
   TRANSITOUS_MAX_TRANSFERS: 14,
-  // Einheit der "duration" aus one-to-all:
-  // 'auto' (heuristisch), 'minutes' oder 'seconds'
-  TRANSITOUS_DURATION_UNIT: 'auto',
   // ÖPNV-Profil ein-/ausschalten (z. B. für statisches Hosting wie GitHub Pages)
   TRANSIT_PROFILE_ENABLED: true,
   // Optionaler Guard: auf *.github.io standardmäßig ausblenden/deaktivieren
@@ -23,16 +20,16 @@ export const CONFIG = {
   ISOCHRONE_TIME_LIMIT: 1500, // Sekunden (wird aus Zeitlimit Min. abgeleitet)
   ISOCHRONE_BUCKET_SIZE_MIN: 5, // Bucket-Größe in Minuten (z. B. 5 → 0–5, 5–10, …); Zeitlimit nur in diesem Schritt wählbar
   ISOCHRONE_BUCKETS: 0, // wird berechnet: Zeitlimit / Bucket-Größe
-  // Isochrone-Geometrie: optional auf Hex-Raster "snappen" (schneller für Turf, weniger Detail)
-  ISOCHRONE_HEX_SNAP: true,
-  ISOCHRONE_HEX_CELL_SIZE_M: 250, // Basis-Zellgröße (Detailgrad): 100/250/500/1000
-  ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET: 12000, // Schutz gegen extrem viele Hex-Zellen (100m braucht mehr)
-  ISOCHRONE_HEX_AUTO_UPSCALE: true, // wenn zu viele Zellen: Zellgröße automatisch vergrößern
+  // Jede Isochrone wird zum Zeitfeld auf einem H3-Hex-Raster (Grundlage für Überlappung/Systemoptimal).
+  ISOCHRONE_HEX_SNAP: true, // GraphHopper-Isochronen als Hex-Raster zeichnen (ÖPNV immer)
+  ISOCHRONE_HEX_CELL_SIZE_M: 250, // Zellgröße (Detailgrad): 100/250/500/1000
+  ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET: 12000, // mehr Zellen → automatisch gröberes Raster
   PROFILE: "bike", // anpassen (z.B. "foot", "bike", "cargo_bike"...)
   MAP_CENTER: [52.6858, 14.10078], // [lat, lon]
   MAP_ZOOM: 13,
   REMEMBER_ISOCHRONE_STARTS: false, // Startpunkte (Isochronen) merken
   // Optimierung: 'none' | 'overlap' (von allen in gleicher Zeit) | 'system_optimal' (geringste Summe der Reisezeiten)
+  // | 'catchments' (jede Fläche gehört dem schnellsten Start)
   OPTIMIZATION_MODE: 'none',
   // Einwohner (PMTiles): Overlay „Einwohner“
   POPULATION_PMTILES_URL: "https://tiles.vizsim.de/file/unfallkarte-data/Zensus2022_100m_poly_GER_wPLZ_wRS_ew_10.pmtiles", // leer = deaktiviert
