@@ -4,6 +4,7 @@
 
 import { geometryAreaM2 } from '../../shared/core/geo.js';
 import { State } from '../../shared/core/state.js';
+import { populationLine } from '../population/population-format.js';
 
 const OVERLAP_COLOR = '#1a1a2e';
 const SYSTEM_OPTIMAL_TOP_FRACTION = 0.30;
@@ -49,7 +50,7 @@ export const OverlapRenderer = {
       lineWidth: 2,
       lineOpacity: 0.8,
       dashed: true,
-      tooltip: escapeHtml(`Von allen erreichbar: ${r.timeLabel}`)
+      tooltip: escapeHtml(`Von allen erreichbar: ${r.timeLabel}`) + populationLine(r.population)
     }));
   },
 
@@ -87,7 +88,7 @@ export const OverlapRenderer = {
         lineWidth: veryGood ? 3 : 2,
         lineOpacity: 0.9,
         dashed: false,
-        tooltip: `${header}<div style="margin-top:6px;">${perStart}</div>`
+        tooltip: `${header}<div style="margin-top:6px;">${perStart}</div>${populationLine(r.population).replace(/^<br>/, '')}`
       });
     });
   },
@@ -123,7 +124,7 @@ export const OverlapRenderer = {
         lineWidth: 2,
         lineOpacity: 0.9,
         dashed: false,
-        tooltip: escapeHtml(r.tie ? `Gleich schnell: ${names.join(', ')}` : `Am schnellsten: ${names[0]}`)
+        tooltip: escapeHtml(r.tie ? `Gleich schnell: ${names.join(', ')}` : `Am schnellsten: ${names[0]}`) + populationLine(r.population)
       });
     });
   },

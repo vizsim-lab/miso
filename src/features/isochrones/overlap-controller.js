@@ -29,8 +29,8 @@ export const OverlapController = {
     return includedSaved.map(it => `${fieldId(it.field)}/${limitSecOf(it)}/${bucketsOf(it)}`).join(',');
   },
 
-  buildOverlapCacheKey(mode, includedSaved, budgetsSec) {
-    return `${mode}|${this._fieldsKey(includedSaved)}|${budgetsSec.map(Math.round).join(',')}`;
+  buildOverlapCacheKey(mode, includedSaved, budgetsSec, withPopulation = false) {
+    return `${mode}|${this._fieldsKey(includedSaved)}|${budgetsSec.map(Math.round).join(',')}|${withPopulation ? 'p' : ''}`;
   },
 
   setOverlapCacheEntry(app, key, value) {
@@ -76,7 +76,8 @@ export const OverlapController = {
       app._overlapComputeCache.clear();
       app._overlapCacheFieldsKey = fieldsKey;
     }
-    const cacheKey = this.buildOverlapCacheKey(mode, includedSaved, budgetsSec);
+    const population = app._populationSource(); // mit Quelle: Einwohner je Fläche
+    const cacheKey = this.buildOverlapCacheKey(mode, includedSaved, budgetsSec, !!population);
 
     const drawIfCurrent = (results) => {
       if (runId !== app._overlapRecomputeRunId) return;
@@ -94,16 +95,17 @@ export const OverlapController = {
     let results = [];
     try {
       if (mode === 'overlap') {
-        results = await ComputeClient.run('overlap', { fields, budgetsSec, stepSec: Math.min(...includedSaved.map(stepSecOf)) });
+        results = await ComputeClient.run('overlap', { fields, budgetsSec, stepSec: Math.min(...includedSaved.map(stepSecOf)), population });
       } else if (mode === 'catchments') {
-        results = await ComputeClient.run('catchments', { fields, budgetsSec });
+        results = await ComputeClient.run('catchments', { fields, budgetsSec, population });
       } else {
         results = await ComputeClient.run('systemOptimal', {
           fields,
           budgetsSec,
           stepsSec: includedSaved.map(stepSecOf),
           timeLimits: includedSaved.map(limitSecOf),
-          bucketCounts: includedSaved.map(bucketsOf)
+          bucketCounts: includedSaved.map(bucketsOf),
+          population
         });
       }
     } catch (err) {

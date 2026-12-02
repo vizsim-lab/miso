@@ -16,7 +16,9 @@ Jede Isochrone wird zu einem **Zeitfeld** auf einem H3-Hex-Raster (Reisezeit pro
 - **Meldungen**: Hinweise und Fehler erscheinen unten über der Karte (z. B. „Isochrone wird berechnet …“ bei langsamen Anfragen, Serverfehler, „3 Cafés gefunden.“).
 - **Hover & Klick-Lock**: Startpunkte auf der Karte und in der Liste beim Hover hervorheben; Klick „lockt“ einen Punkt (bleibt hervorgehoben bis Klick woanders).
 - **Button „Isochronen berechnen“**: Neuberechnung mit aktuellem Startpunkt und Einstellungen; während der Berechnung Anzeige „Berechne…“ (Button deaktiviert).
-- **Export**: Einzelne oder alle gespeicherten Isochronen als GeoJSON inkl. Metadaten exportieren.
+- **Export**: Einzelne oder alle gespeicherten Isochronen als GeoJSON inkl. Metadaten (und Einwohnern, falls gezählt) exportieren.
+- **Link teilen & Wiederherstellen**: Startpunkte und Einstellungen stehen im Link (`#v=1&…`) und im Browser; nach einem Reload oder beim Öffnen eines geteilten Links werden die Isochronen neu abgefragt. Button „Link kopieren“ neben dem Export.
+- **Einwohner in Reichweite**: Schalter „In Reichweite zählen“ – Einwohner (Zensus 2022) je Zeitstufe im Tooltip, in der Liste, bei Überlappung, Systemoptimal und Einzugsgebieten sowie im Export. Gerechnet im Worker aus den Kacheln der Einwohner-Karte.
 - **Adresssuche**: Geocoder zum Springen zu einer Adresse und sofortigen Isochrone um den gefundenen Punkt.
 
 ## Verwendung
@@ -34,6 +36,7 @@ Jede Isochrone wird zu einem **Zeitfeld** auf einem H3-Hex-Raster (Reisezeit pro
    - **Cafés / Restaurants / Bars-Kneipen hier suchen**: Sucht im Umkreis (600 m) und zeigt Treffer als Kreise.
    - **Gefundene Orte entfernen**: erscheint, sobald Orte auf der Karte sind.
 5. **Export**: Button „Export“ lädt die aktuelle bzw. alle gespeicherten Isochronen als GeoJSON herunter.
+6. **Teilen**: Der Link in der Adresszeile enthält immer den aktuellen Stand; „Link kopieren“ legt ihn in die Zwischenablage. Nicht im Link: Abfahrtszeit (ÖPNV), Auswahl und Einzelbudgets der Optimierung.
 
 ## Entwicklung
 
@@ -86,6 +89,7 @@ miso/
 │   ├── PLAN.md             # Umbauplan (Performance, Vereinfachung)
 │   └── TRANSITOUS_PROXY_TODOS.md
 ├── tests/                  # Vitest (Rechenfunktionen, App-Durchlauf in jsdom)
+│   └── fixtures/           # Test-Archiv Einwohner (PMTiles z10–11) + Python-Skript dazu
 │
 └── src/
     ├── main.js             # Einstiegspunkt: CSS, Module, App-Start
@@ -95,7 +99,8 @@ miso/
     │   └── config.js       # CONFIG (inkl. POPULATION_PMTILES_URL)
     │
     ├── shared/
-    │   ├── core/           # state, events, utils (inkl. Meldungen), geo (Flächen, Distanzen)
+    │   ├── core/           # state, events, utils (inkl. Meldungen), geo (Flächen, Distanzen),
+    │   │                   # permalink (Zustand ↔ Link-Hash / localStorage)
     │   └── domain/         # api (GraphHopper, Transitous)
     │
     ├── services/
@@ -106,7 +111,9 @@ miso/
     │   │                   # H3-Zellen → Sekunden), compute-tasks, compute-client (Worker oder
     │   │                   # Hauptthread), overlap-controller, time-labels;
     │   │                   # isochrone-renderer + overlap-renderer: Ergebnisse → GeoJSON-Features
-    │   └── pois/           # overpass-service, poi-renderer (Features, Popup-Inhalt)
+    │   ├── pois/           # overpass-service, poi-renderer (Features, Popup-Inhalt)
+    │   └── population/     # Einwohner in Reichweite: mvt (Vektorkacheln lesen), population
+    │                       # (Kacheln laden, Summen je H3-Zelle, im Worker), population-format
     │
     ├── visualization/
     │   └── map-view.js     # Karte: feste Quellen (Isochronen, Analyse, POIs), Tooltip, Startpunkt-
@@ -157,7 +164,8 @@ export const CONFIG = {
   ISOCHRONE_HEX_MAX_CELLS_PER_BUCKET: 12000, // darüber automatisch gröberes Raster
   OVERPASS_SERVERS: [ "https://overpass-api.de/api/", ... ], // Fallback-Liste (je Server 15 s)
   OVERLAY_OPNV_CORS_PROXY: "https://…/?url=", // ÖPNV-Kacheln (pt.facilmap.org) über diesen Proxy
-  POPULATION_PMTILES_URL: "https://…/zensus.pmtiles", // Einwohner-Overlay; Zoombereich aus dem Archiv
+  POPULATION_PMTILES_URL: "https://…/zensus.pmtiles", // Einwohner-Overlay und -Zählung; Zoombereich aus dem Archiv
+  POPULATION_COUNT: false,          // Einwohner in Reichweite zählen (Schalter im Panel)
   MAP_CENTER: [52.6858, 14.10078],
   MAP_ZOOM: 13,
   // …

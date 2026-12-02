@@ -122,6 +122,12 @@
 
         <div class="config-group button-row-with-actions">
           <button type="button" id="btn-calculate-isochrone" class="btn-calculate-isochrone">Isochronen berechnen</button>
+          <button type="button" id="share-btn" class="icon-action-btn" title="Link zu dieser Ansicht kopieren" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+          </button>
           <button type="button" id="export-btn" class="icon-action-btn" title="Isochrone als GeoJSON exportieren" disabled>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -173,6 +179,26 @@
                 <option value="1000">Grob (1000 m)</option>
               </select>
             </div>
+          </div>
+        </div>
+
+        <!-- Einwohner in Reichweite (nur mit POPULATION_PMTILES_URL) -->
+        <div class="config-group hex-snap-group" id="population-count-group" style="display: none;">
+          <div class="hex-snap-header">
+            <span class="hex-snap-title">Einwohner</span>
+            <span class="info-hint">
+              <span class="info-hint-icon">ⓘ</span>
+              <span class="info-hint-text">
+                Zählt die Einwohner (Zensus 2022, 100-m-Raster) je Zeitstufe – im Tooltip, in der Liste, bei Überlappung, Systemoptimal und Einzugsgebieten sowie im Export. Lädt dafür Kacheln der Einwohner-Karte für das Gebiet der Isochronen (nur Deutschland). Werte sind gerundet: Jede Rasterzelle zählt ganz zu der Hex-Zelle, in der ihr Mittelpunkt liegt.
+              </span>
+            </span>
+          </div>
+          <div class="switch-toggle switch-toggle-small">
+            <label for="config-population-count">
+              <input type="checkbox" id="config-population-count" />
+              <span class="switch-slider"></span>
+              <span class="switch-text">In Reichweite zählen</span>
+            </label>
           </div>
         </div>
       </section>

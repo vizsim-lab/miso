@@ -5,6 +5,7 @@
 
 import { CONFIG } from '../../core/config.js';
 import { geometryAreaM2 } from '../../shared/core/geo.js';
+import { populationLine } from '../population/population-format.js';
 import { getTimeBucketLabel } from './time-labels.js';
 
 function hexToRgb(hex) {
@@ -63,10 +64,11 @@ export const IsochroneRenderer = {
    * Features einer Isochrone (ein Feature pro Bucket, kumulativ). Innere Buckets liegen oben
    * (höherer sortKey), der Tooltip nennt das Zeitintervall.
    * @param {Object} result - { polygons, time_limit, buckets, color? }
-   * @param {{ key: string|number, color?: string }} opts - key = 'current' oder Isochronen-ID
+   * @param {{ key: string|number, color?: string, population?: number[] }} opts - key = 'current' oder
+   *   Isochronen-ID; population = Einwohner je Bucket (kumuliert)
    * @returns {Object[]}
    */
-  toFeatures(result, { key, color } = {}) {
+  toFeatures(result, { key, color, population = null } = {}) {
     const polygons = Array.isArray(result?.polygons) ? result.polygons : [];
     const buckets = Number(result?.buckets) || polygons.length || 1;
     const baseRgb = hexToRgb(color || result?.color);
@@ -88,7 +90,8 @@ export const IsochroneRenderer = {
           key: String(key),
           bucket,
           sortKey: buckets - bucket,
-          tooltip: getTimeBucketLabel(bucket, result.time_limit, buckets),
+          tooltip: getTimeBucketLabel(bucket, result.time_limit, buckets)
+            + populationLine(population?.[bucket], `Einwohner bis ${Math.round(((bucket + 1) * result.time_limit) / buckets / 60)} min`),
           fillColor: style.fillColor,
           lineColor: style.lineColor,
           fillOpacity: style.fillOpacity,

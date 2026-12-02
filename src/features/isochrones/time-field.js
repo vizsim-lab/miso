@@ -110,6 +110,12 @@ function cellsToFeature(cells, properties) {
   };
 }
 
+/** Einwohner der Zellen ergänzen (nur mit Einwohner-Karte). */
+function withPopulation(result, cells, cellPop) {
+  if (cellPop) result.population = cells.reduce((sum, cell) => sum + (cellPop.get(cell) || 0), 0);
+  return result;
+}
+
 function cellsAreaM2(cells) {
   return cells.length ? h3.cellArea(cells[0], h3.UNITS.m2) * cells.length : 0;
 }
@@ -264,7 +270,8 @@ export const TimeField = {
    * @param {Object[]} fields
    * @param {{ budgetsSec:number[], stepSec:number }} opts
    */
-  overlap(fields, { budgetsSec, stepSec }) {
+  /** cellPop (optional): Einwohner je Zelle auf der gemeinsamen Auflösung → population je Ergebnis. */
+  overlap(fields, { budgetsSec, stepSec, cellPop = null }) {
     if (!Array.isArray(fields) || fields.length < 2) return [];
     const { fields: same, maps } = this._prepare(fields);
     // Budget nie größer als das, was ein Start überhaupt erreicht (sonst endlose Schwellen)
@@ -299,17 +306,24 @@ export const TimeField = {
     const out = [];
     const acc = [];
     let cursor = 0;
+    let population = 0;
     thresholds.forEach((threshold, bucket) => {
       const before = acc.length;
-      while (cursor < order.length && times[order[cursor]] <= threshold + EPS) acc.push(cells[order[cursor++]]);
+      while (cursor < order.length && times[order[cursor]] <= threshold + EPS) {
+        const cell = cells[order[cursor++]];
+        acc.push(cell);
+        if (cellPop) population += cellPop.get(cell) || 0;
+      }
       if (!acc.length || acc.length === before) return; // nichts Neues → keine doppelte Fläche
-      out.push({
+      const result = {
         bucket,
         thresholdSec: threshold,
         timeLabel: `bis ${Math.round(threshold / 60)} min`,
         areaM2: cellsAreaM2(acc),
         feature: cellsToFeature(acc, { bucket })
-      });
+      };
+      if (cellPop) result.population = population;
+      out.push(result);
     });
     return out;
   },
@@ -321,7 +335,7 @@ export const TimeField = {
    * @param {{ budgetsSec:number[] }} opts
    * @returns {Array<{ startIndex:number, tie:boolean, startIndices:number[], areaM2:number, feature:Object }>}
    */
-  catchments(fields, { budgetsSec }) {
+  catchments(fields, { budgetsSec, cellPop = null }) {
     if (!Array.isArray(fields) || fields.length < 2) return [];
     const { fields: same, maps } = this._prepare(fields);
     const n = same.length;
@@ -350,13 +364,13 @@ export const TimeField = {
         g.cells.push(cell);
       }
     }
-    return Array.from(groups.values()).map(g => ({
+    return Array.from(groups.values()).map(g => withPopulation({
       startIndex: g.startIndices.length === 1 ? g.startIndices[0] : -1,
       tie: g.startIndices.length > 1,
       startIndices: g.startIndices,
       areaM2: cellsAreaM2(g.cells),
       feature: cellsToFeature(g.cells, { startIndex: g.startIndices.length === 1 ? g.startIndices[0] : -1 })
-    }));
+    }, g.cells, cellPop));
   },
 
   /**
@@ -365,7 +379,7 @@ export const TimeField = {
    * @param {Object[]} fields
    * @param {{ budgetsSec:number[], stepsSec:number[], timeLimits:number[], bucketCounts:number[] }} opts
    */
-  systemOptimal(fields, { budgetsSec, stepsSec, timeLimits, bucketCounts }) {
+  systemOptimal(fields, { budgetsSec, stepsSec, timeLimits, bucketCounts, cellPop = null }) {
     if (!Array.isArray(fields) || fields.length < 2) return [];
     const { fields: same, maps } = this._prepare(fields);
     const n = same.length;
@@ -393,7 +407,7 @@ export const TimeField = {
     const out = [];
     for (const g of groups.values()) {
       const sumSec = g.bucketIndices.reduce((sum, b, s) => sum + (b + 0.5) * stepsSec[s], 0);
-      out.push({
+      out.push(withPopulation({
         bucketIndices: g.bucketIndices,
         sumSec,
         avgSec: sumSec / n,
@@ -401,7 +415,7 @@ export const TimeField = {
         areaM2: cellsAreaM2(g.cells),
         computePath: 'h3',
         feature: cellsToFeature(g.cells, { sumSec })
-      });
+      }, g.cells, cellPop));
     }
     return out;
   }

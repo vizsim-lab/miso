@@ -4,12 +4,14 @@
 // stößt danach die Analyse (Überlappung, Systemoptimal, Einzugsgebiete) im Worker an.
 
 import { CONFIG, isRememberIsochroneStarts, isTransitProfileEnabled } from './core/config.js';
+import { ComputeClient } from './features/isochrones/compute-client.js';
 import { IsochroneParams } from './features/isochrones/isochrone-params.js';
 import { IsochroneRenderer } from './features/isochrones/isochrone-renderer.js';
 import { IsochroneService } from './features/isochrones/isochrone-service.js';
 import { OverlapController } from './features/isochrones/overlap-controller.js';
 import { ExportService } from './services/export-service.js';
 import { EventBus, Events } from './shared/core/events.js';
+import { Permalink } from './shared/core/permalink.js';
 import { State } from './shared/core/state.js';
 import { Utils } from './shared/core/utils.js';
 import { ConfigSetupHandlers } from './ui/config-setup-handlers.js';
@@ -23,6 +25,16 @@ import { MapView } from './visualization/map-view.js';
 const BUSY_MESSAGE = 'Isochrone wird berechnet …';
 const BUSY_DELAY_MS = 300; // kurze Anfragen ohne Meldung
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const SAVE_DELAY_MS = 300;
+
+/** localStorage, falls erlaubt (gesperrt z. B. in manchen privaten Fenstern oder iframes). */
+function browserStorage() {
+  try {
+    return globalThis.localStorage || null;
+  } catch (_) {
+    return null;
+  }
+}
 
 export const App = {
   /**
@@ -34,6 +46,7 @@ export const App = {
     this._lastSystemOptimalConsoleStatus = '';
     this._featureCache = new WeakMap(); // polygons → Features (Farbe/Schlüssel im Vergleich)
     this._pendingCenters = new Map(); // ID → verschobener Startpunkt, solange die neue Isochrone lädt
+    this._populationByField = new WeakMap(); // Zeitfeld → { cumulative } | { pending } | { error }
     this._markerHandlers = {
       onDragEnd: (key, latlng) => (key === 'current'
         ? this._onIsochroneStartPointDragged(latlng)
@@ -46,6 +59,13 @@ export const App = {
       }
     };
 
+    // Gespeicherten Zustand (Link oder Browser) vor dem Aufbau der Oberfläche übernehmen
+    this._defaultSessionHash = Permalink.encode(this._sessionSnapshot());
+    const session = Permalink.read({ hash: globalThis.location?.hash, storage: browserStorage() });
+    if (session) this._applySessionSettings(session.snapshot);
+    this._restoring = !!session?.snapshot.starts.length;
+    this._lastSessionHash = (globalThis.location?.hash || '').replace(/^#/, '');
+
     MapView.init();
     MapLayerControls.init();
     ContextMenu.init();
@@ -53,6 +73,7 @@ export const App = {
     this._registerEventListeners();
     this._setupPanelCollapse();
     this.render();
+    if (this._restoring) this._restoreStarts(session.snapshot);
 
     console.log('App initialisiert');
   },
@@ -63,7 +84,15 @@ export const App = {
   async _initUI() {
     Geocoder.init((lat, lng) => this._handleGeocoderSelect(lat, lng));
 
-    Utils.getElement('#export-btn')?.addEventListener('click', () => ExportService.exportToGeoJSON());
+    Utils.getElement('#export-btn')?.addEventListener('click', () => ExportService.exportToGeoJSON({
+      populationOf: (result) => this._populationOf(result)
+    }));
+    Utils.getElement('#share-btn')?.addEventListener('click', () => this._copyShareLink());
+    // Link mit anderem Zustand in dieselbe Seite eingefügt → neu laden (eigene Änderungen lösen kein hashchange aus)
+    globalThis.addEventListener?.('hashchange', () => {
+      const hash = globalThis.location.hash.replace(/^#/, '');
+      if (hash !== this._lastSessionHash && Permalink.decode(hash)) globalThis.location.reload();
+    });
 
     this._isochroneCalculating = false;
     Utils.getElement('#btn-calculate-isochrone')?.addEventListener('click', () => this._onCalculateIsochroneClick());
@@ -74,6 +103,69 @@ export const App = {
 
     this._setupRememberIsochroneStarts();
     this._setupOptimizationOverlap();
+    this._setupPopulationCount();
+  },
+
+  // ---------- Einwohner in Reichweite ----------
+
+  _setupPopulationCount() {
+    const group = Utils.getElement('#population-count-group');
+    const cb = Utils.getElement('#config-population-count');
+    const available = !!(CONFIG.POPULATION_PMTILES_URL || '').trim();
+    if (group) group.style.display = available ? '' : 'none';
+    if (!cb) return;
+    cb.checked = available && !!CONFIG.POPULATION_COUNT;
+    cb.addEventListener('change', () => {
+      CONFIG.POPULATION_COUNT = cb.checked;
+      this._populationErrorShown = false;
+      this.render(); // zählt fehlende Isochronen und rechnet die Analyse mit Einwohnern neu
+    });
+  },
+
+  /** Quelle für die Zählung (wie das Overlay „Einwohner“) oder null, wenn ausgeschaltet. */
+  _populationSource() {
+    const url = (CONFIG.POPULATION_PMTILES_URL || '').trim();
+    if (!CONFIG.POPULATION_COUNT || !url) return null;
+    return {
+      url: new URL(url, globalThis.location?.href).href,
+      layer: (CONFIG.POPULATION_LAYER_NAME || '').trim() || 'rasters-polys',
+      property: (CONFIG.POPULATION_PROPERTY || '').trim() || 'Einwohner'
+    };
+  },
+
+  /**
+   * Einwohner je Bucket (kumuliert) für eine Isochrone oder null. Startet die Zählung im Worker, falls
+   * sie noch fehlt; ist sie fertig, wird neu gezeichnet.
+   */
+  _populationOf(result) {
+    const field = result?.field;
+    const source = this._populationSource();
+    if (!field || !source || !(result.buckets > 0)) return null;
+    const entry = this._populationByField.get(field);
+    if (entry) return entry.cumulative || null;
+    this._populationByField.set(field, { pending: true });
+    const step = result.time_limit / result.buckets;
+    const thresholdsSec = Array.from({ length: result.buckets }, (_, b) => (b + 1) * step);
+    ComputeClient.run('population', { source, field, thresholdsSec })
+      .then(({ cumulative }) => {
+        this._populationByField.set(field, { cumulative });
+        this.render();
+      })
+      .catch((err) => {
+        this._populationByField.set(field, { error: true });
+        console.warn('Einwohner nicht verfügbar:', err?.message || err);
+        if (!this._populationErrorShown) {
+          this._populationErrorShown = true;
+          Utils.showError(`Einwohner konnten nicht geladen werden (${err?.message || err}).`);
+        }
+      });
+    return null;
+  },
+
+  /** Einwohner im ganzen Zeitlimit einer Isochrone (für die Liste) oder null. */
+  populationTotal(result) {
+    const counts = this._populationOf(result);
+    return counts?.length ? counts[counts.length - 1] : null;
   },
 
   _applyTransitProfileAvailability() {
@@ -133,6 +225,7 @@ export const App = {
     this._updateExportButton();
     this._renderOptimizationAdvancedControls();
     this._recomputeSavedOverlapIfNeeded().catch(e => console.warn('Overlap recompute failed', e));
+    this._saveSessionSoon();
   },
 
   /** Startpunkte auf der Karte: Einzelmodus = ein Eintrag ('current'), sonst alle sichtbaren gemerkten. */
@@ -154,10 +247,11 @@ export const App = {
 
   _isochroneFeatures({ key, color, result }) {
     if (!result?.polygons?.length) return [];
-    const sig = `${key}|${color}|${result.time_limit}|${result.buckets}`;
+    const population = this._populationOf(result);
+    const sig = `${key}|${color}|${result.time_limit}|${result.buckets}|${population ? 'p' : ''}`;
     const cached = this._featureCache.get(result.polygons);
     if (cached?.sig === sig) return cached.features;
-    const features = IsochroneRenderer.toFeatures(result, { key, color });
+    const features = IsochroneRenderer.toFeatures(result, { key, color, population });
     this._featureCache.set(result.polygons, { sig, features });
     return features;
   },
@@ -198,11 +292,118 @@ export const App = {
   },
 
   _updateExportButton() {
+    const saved = (State.getSavedIsochrones() || []).length > 0;
     const btn = Utils.getElement('#export-btn');
-    if (!btn) return;
-    const hasData = !!State.getLastIsochroneResult()?.polygons?.length || (State.getSavedIsochrones() || []).length > 0;
-    btn.disabled = !hasData;
-    btn.title = hasData ? 'Isochrone(n) als GeoJSON herunterladen' : 'Isochrone als GeoJSON exportieren';
+    if (btn) {
+      const hasData = !!State.getLastIsochroneResult()?.polygons?.length || saved;
+      btn.disabled = !hasData;
+      btn.title = hasData ? 'Isochrone(n) als GeoJSON herunterladen' : 'Isochrone als GeoJSON exportieren';
+    }
+    const share = Utils.getElement('#share-btn');
+    if (share) share.disabled = !(saved || (!isRememberIsochroneStarts() && State.getLastTarget()));
+  },
+
+  // ---------- Zustand als Link / im Browser ----------
+
+  /** Eingaben, aus denen sich die Ansicht wieder aufbauen lässt (Permalink-Format). */
+  _sessionSnapshot() {
+    const remember = isRememberIsochroneStarts();
+    const startOf = (center, it, color) => ({
+      lat: center[0],
+      lng: center[1],
+      profile: it?.profile || CONFIG.PROFILE,
+      timeMin: Math.round((it?.time_limit ?? CONFIG.ISOCHRONE_TIME_LIMIT) / 60),
+      buckets: it?.buckets ?? CONFIG.ISOCHRONE_BUCKETS,
+      color,
+      visible: it?.visible !== false
+    });
+    let starts = [];
+    if (remember) {
+      starts = (State.getSavedIsochrones() || []).filter(it => it.center).map(it => startOf(it.center, it, it.color));
+    } else if (State.getLastTarget()) {
+      starts = [startOf(State.getLastTarget(), State.getLastIsochroneResult(), null)];
+    }
+    return {
+      remember,
+      profile: CONFIG.PROFILE,
+      timeMin: Math.round(CONFIG.ISOCHRONE_TIME_LIMIT / 60),
+      bucketMin: CONFIG.ISOCHRONE_BUCKET_SIZE_MIN,
+      hex: !!CONFIG.ISOCHRONE_HEX_SNAP,
+      cellM: CONFIG.ISOCHRONE_HEX_CELL_SIZE_M,
+      optMode: CONFIG.OPTIMIZATION_MODE || 'none',
+      optBudgetMin: OverlapController.getOptimizationSettings().globalBudgetMin ?? null,
+      population: !!CONFIG.POPULATION_COUNT,
+      starts
+    };
+  },
+
+  /** Einstellungen aus einem gespeicherten Zustand übernehmen (vor dem Aufbau der Oberfläche). */
+  _applySessionSettings(snap) {
+    CONFIG.REMEMBER_ISOCHRONE_STARTS = !!snap.remember;
+    if (snap.profile) CONFIG.PROFILE = snap.profile;
+    if (snap.bucketMin) CONFIG.ISOCHRONE_BUCKET_SIZE_MIN = snap.bucketMin;
+    if (snap.timeMin) CONFIG.ISOCHRONE_TIME_LIMIT = snap.timeMin * 60;
+    if (snap.hex != null) CONFIG.ISOCHRONE_HEX_SNAP = snap.hex;
+    if (snap.cellM) CONFIG.ISOCHRONE_HEX_CELL_SIZE_M = snap.cellM;
+    CONFIG.OPTIMIZATION_MODE = snap.optMode || 'none';
+    CONFIG.POPULATION_COUNT = !!snap.population;
+    State.setOptimizationSettings({ ...OverlapController.getOptimizationSettings(), globalBudgetMin: snap.optBudgetMin ?? null });
+  },
+
+  /** Startpunkte eines gespeicherten Zustands neu abfragen und auf sie zoomen. */
+  async _restoreStarts(snap) {
+    const params = (s) => ({ time_limit: s.timeMin * 60, buckets: s.buckets, profile: s.profile });
+    const loading = `${snap.starts.length} Startpunkt${snap.starts.length > 1 ? 'e werden' : ' wird'} geladen …`;
+    try {
+      if (snap.remember) {
+        Utils.showInfo(loading, { duration: 0 });
+        const results = await AsyncHelpers.mapWithConcurrency(snap.starts, 3, (s) =>
+          IsochroneService.fetchIsochrone([s.lat, s.lng], { ...params(s), silent: true }));
+        const restored = [];
+        snap.starts.forEach((s, i) => {
+          if (!results[i]) return;
+          const id = State.getNextIsochroneId();
+          State.incrementNextIsochroneId();
+          restored.push({ id, visible: s.visible, color: s.color || CONFIG.DEFAULT_ISOCHRONE_COLOR, ...results[i] });
+        });
+        State.setSavedIsochrones([...restored, ...(State.getSavedIsochrones() || [])]);
+        Utils.hideMessage(loading); // Fehlermeldungen einzelner Starts bleiben stehen
+      } else {
+        const s = snap.starts[0];
+        State.setLastTarget([s.lat, s.lng]);
+        this.render();
+        await this._fetchSingleIsochrone([s.lat, s.lng], params(s));
+      }
+    } finally {
+      this._restoring = false;
+      this.render();
+      if (!MapView.fitToData('iso')) MapView.fitToPoints(snap.starts, { maxZoom: 13 });
+    }
+  },
+
+  _saveSessionSoon() {
+    if (this._restoring) return; // sonst würde der halb geladene Zustand gespeichert
+    clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => this._saveSession(), SAVE_DELAY_MS);
+  },
+
+  _saveSession() {
+    clearTimeout(this._saveTimer);
+    if (this._restoring) return;
+    const encoded = Permalink.encode(this._sessionSnapshot());
+    // Unveränderter Ausgangszustand: kein Hash, nichts im Browser
+    this._lastSessionHash = encoded === this._defaultSessionHash ? '' : encoded;
+    Permalink.write(this._lastSessionHash, { storage: browserStorage() });
+  },
+
+  async _copyShareLink() {
+    this._saveSession();
+    try {
+      await navigator.clipboard.writeText(globalThis.location.href);
+      Utils.showInfo('Link kopiert.');
+    } catch (_) {
+      Utils.showInfo('Link steht in der Adresszeile.');
+    }
   },
 
   /** Meldung „wird berechnet“, solange mindestens eine Anfrage länger als BUSY_DELAY_MS läuft. */
@@ -350,6 +551,7 @@ export const App = {
 
     // Config: Profil geändert (nur im Einzelmodus neu berechnen)
     EventBus.on(Events.CONFIG_PROFILE_CHANGED, async () => {
+      this._saveSessionSoon();
       if (isRememberIsochroneStarts()) return;
       const center = State.getLastTarget();
       if (!center) return;
@@ -399,6 +601,7 @@ export const App = {
 
   _scheduleOverlapRecompute(delayMs = 120) {
     OverlapController.scheduleOverlapRecompute(this, delayMs);
+    this._saveSessionSoon(); // Optimierungs-Einstellungen
   },
 
   /**
@@ -457,6 +660,7 @@ export const App = {
       bucketSizeSelect.value = String(bucketSizeMin);
       bucketSizeSelect.addEventListener('change', () => {
         this._syncIsochroneTimeToBucketSize();
+        this._saveSessionSoon();
       });
     }
     if (timeInput) {
@@ -474,6 +678,7 @@ export const App = {
         timeInput.value = clamped;
         CONFIG.ISOCHRONE_TIME_LIMIT = clamped * 60;
         CONFIG.ISOCHRONE_BUCKETS = Math.round(clamped / bucketSize);
+        this._saveSessionSoon();
       });
     }
 
@@ -483,6 +688,7 @@ export const App = {
       hexSnapCb.addEventListener('change', () => {
         CONFIG.ISOCHRONE_HEX_SNAP = !!hexSnapCb.checked;
         this._rederiveIsochroneGeometry();
+        this._saveSessionSoon();
       });
     }
     if (hexSizeSelect) {
@@ -493,6 +699,7 @@ export const App = {
         CONFIG.ISOCHRONE_HEX_CELL_SIZE_M = [100, 250, 500, 1000].includes(val) ? val : 250;
         hexSizeSelect.value = String(CONFIG.ISOCHRONE_HEX_CELL_SIZE_M);
         this._rederiveIsochroneGeometry();
+        this._saveSessionSoon();
       });
     }
   },

@@ -1,11 +1,8 @@
 // @vitest-environment jsdom
 // Durchlauf durch die wichtigsten Abläufe der echten App in jsdom: MapLibre ist durch einen
 // Stub ersetzt, alle Netzwerk-Anfragen (GraphHopper, Transitous, Overpass, Photon) sind simuliert.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ghLikeIsochrone, transitStops } from './helpers/synth.js';
+import { createFakeNetwork, loadIndexHtml, sleep, waitFor } from './helpers/app-env.js';
 
 vi.mock('maplibre-gl', async () => {
   const { createMaplibreStub } = await import('./helpers/maplibre-stub.js');
@@ -13,63 +10,9 @@ vi.mock('maplibre-gl', async () => {
 });
 vi.mock('pmtiles', () => ({ Protocol: class { constructor() { this.tile = () => {}; } } }));
 
-// ---- Netzwerk simulieren ----
-const fetchLog = [];
-const pending = new Set();
-let delays = [];
-
-function jsonResponse(obj) {
-  return new Response(JSON.stringify(obj), { status: 200, headers: { 'Content-Type': 'application/json' } });
-}
-
-function fakeFetch(url, init = {}) {
-  const u = new URL(String(url), 'http://localhost/');
-  fetchLog.push(u.toString());
-  const delay = delays.length ? delays.shift() : 5;
-  const p = new Promise((resolve, reject) => {
-    const signal = init && init.signal;
-    const t = setTimeout(() => {
-      if (u.pathname.endsWith('/isochrone')) {
-        const [lat, lng] = u.searchParams.get('point').split(',').map(Number);
-        const tl = Number(u.searchParams.get('time_limit'));
-        const b = Number(u.searchParams.get('buckets'));
-        const iso = ghLikeIsochrone([lng, lat], { buckets: b, rMaxM: 5500 * tl / 1800, timeLimitSec: tl, seed: Math.round(lat * 1000 + lng * 1000) });
-        resolve(jsonResponse({ polygons: iso.polygons }));
-      } else if (u.pathname.endsWith('/one-to-all')) {
-        const [lat, lng] = u.searchParams.get('one').split(',').map(Number);
-        const maxMin = Number(u.searchParams.get('maxTravelTime')) || 30;
-        const stops = transitStops([lng, lat], { n: 300, maxMin, seed: 3 });
-        resolve(jsonResponse({ one: { lat, lon: lng, name: 'START' }, all: stops.map((s, i) => ({ place: { lat: s.coord[1], lon: s.coord[0], name: 'S' + i }, duration: Math.round(s.tSec / 60), k: s.k })) }));
-      } else if (u.pathname.endsWith('/interpreter')) {
-        resolve(jsonResponse({ elements: [
-          { type: 'node', id: 1, lat: 52.521, lon: 13.401, tags: { amenity: 'cafe', name: 'Café Eins' } },
-          { type: 'node', id: 2, lat: 52.522, lon: 13.402, tags: { amenity: 'cafe', name: 'Café Zwei' } }
-        ] }));
-      } else if (u.hostname.includes('photon')) {
-        resolve(jsonResponse({ features: [] }));
-      } else {
-        resolve(new Response('not stubbed', { status: 404 }));
-      }
-    }, delay);
-    if (signal) {
-      const abort = () => { clearTimeout(t); reject(new DOMException('The operation was aborted.', 'AbortError')); };
-      if (signal.aborted) abort();
-      else signal.addEventListener('abort', abort);
-    }
-  });
-  pending.add(p);
-  p.finally(() => pending.delete(p)).catch(() => {});
-  return p;
-}
-
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-async function idle(extra = 50) {
-  for (let i = 0; i < 200; i++) {
-    await sleep(20);
-    if (pending.size === 0) break;
-  }
-  await sleep(extra);
-}
+const net = createFakeNetwork();
+const fetchLog = net.log;
+const idle = net.idle;
 
 // ---- App laden ----
 const errors = [];
@@ -85,9 +28,8 @@ const changeValue = (id, value) => { el(id).value = value; el(id).dispatchEvent(
 const setCheckbox = (id, checked) => { el(id).checked = checked; el(id).dispatchEvent(new Event('change')); };
 
 beforeAll(async () => {
-  const html = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../index.html'), 'utf8');
-  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '');
-  vi.stubGlobal('fetch', fakeFetch);
+  loadIndexHtml();
+  vi.stubGlobal('fetch', net.fetch);
   URL.createObjectURL = () => 'blob:stub';
   URL.revokeObjectURL = () => {};
   vi.spyOn(console, 'error').mockImplementation((...a) => errors.push(a.map(x => x?.stack || String(x)).join(' ')));
@@ -123,8 +65,20 @@ describe('App-Durchlauf (jsdom)', () => {
     expect(order.indexOf('miso-pois')).toBeGreaterThan(order.indexOf('labels'));
   });
 
+  it('Ausgangszustand: kein Link-Hash, nichts im Browser gespeichert', async () => {
+    await sleep(350);
+    expect(window.location.hash).toBe('');
+    expect(localStorage.getItem('miso:state')).toBeNull();
+    expect(el('share-btn').disabled).toBe(true);
+  });
+
   it('Einzelmodus: zeichnet die Isochrone und behält den Startmarker', async () => {
     click(52.52, 13.40); await idle();
+    await waitFor(() => State.getLastIsochroneResult());
+    await sleep(400); // Speichern läuft 300 ms nach der letzten Änderung
+    expect(window.location.hash).toBe('#v=1&p=bike&t=25&b=5&hex=1&cell=250&s=52.52,13.4,bike,25,5');
+    expect(localStorage.getItem('miso:state')).toBe(window.location.hash.slice(1));
+    expect(el('share-btn').disabled).toBe(false);
     const r = State.getLastIsochroneResult();
     expect(r.polygons).toHaveLength(r.buckets);
     expect(map.getSource('miso-iso').data.features).toHaveLength(r.buckets);
@@ -141,14 +95,14 @@ describe('App-Durchlauf (jsdom)', () => {
   });
 
   it('schnelle Klicks: nur die jüngste Antwort zählt', async () => {
-    delays = [300, 20];
+    net.ctl.delays = [300, 20];
     click(52.50, 13.30); await sleep(40); click(52.55, 13.50); await idle(400);
     expect(State.getLastIsochroneResult().center).toEqual([52.55, 13.5]);
     expect(errorToasts).toEqual([]);
   });
 
   it('langsame Anfrage: Meldung „wird berechnet“, danach weg', async () => {
-    delays = [700];
+    net.ctl.delays = [700];
     click(52.52, 13.40); await sleep(450);
     const toast = el('toast');
     expect(toast.hidden).toBe(false);

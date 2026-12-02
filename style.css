@@ -913,6 +913,17 @@ html, body {
   gap: 8px;
   align-items: stretch;
 }
+/* Platz für zwei Icon-Buttons (Link, Export) ohne Zeilenumbruch im Hauptbutton */
+.button-row-with-actions .btn-calculate-isochrone {
+  min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.button-row-with-actions .icon-action-btn {
+  padding: 0 10px;
+}
 
 .btn-calculate-isochrone {
   flex: 1;
@@ -1057,6 +1068,10 @@ html, body {
 /* Tooltip folgt der Maus und darf sie nie abfangen */
 .maplibregl-popup.isochrone-tooltip {
   pointer-events: none;
+}
+.tooltip-population {
+  color: #555;
+  font-size: 12px;
 }
 
 /* Meldungen über der Karte (Utils.showInfo / showError) */
